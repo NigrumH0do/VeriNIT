@@ -39,13 +39,22 @@ async def test_rnf19_waf_blocks_sqli_xss_path_traversal_logs_audit_and_allows_va
                 f"WAF debio bloquear payload '{label}' con 403 en {EDGE_HTTPS_URL}, recibido {resp.status_code}"
             )
 
-        # 2. Trafico legitimo con NIT valido pasa el WAF (no recibe 403)
+        # 2. Trafico legitimo con NIT valido y flujo OAuth local_idp pasan el WAF (no reciben 403)
         legit_resp = await edge_client.get(
             f"{EDGE_HTTPS_URL}/verify",
             params={"nit": "900100201-8"},
         )
         assert legit_resp.status_code == 200, (
             f"Trafico legitimo con NIT valido debio pasar el WAF (200), recibido {legit_resp.status_code}"
+        )
+
+        oauth_start = await edge_client.get(f"{EDGE_HTTPS_URL}/auth/oauth/login")
+        assert oauth_start.status_code == 302
+        idp_location = oauth_start.headers.get("location", "")
+        assert idp_location.startswith("/idp/authorize")
+        idp_resp = await edge_client.get(f"{EDGE_HTTPS_URL}{idp_location}")
+        assert idp_resp.status_code == 200, (
+            f"El formulario OAuth /idp/authorize con redirect_uri legitimo no debe bloquearse en WAF (200), recibido {idp_resp.status_code}"
         )
 
     # 3. Verificar registro en el log de auditoria de ModSecurity (espera breve por flush)

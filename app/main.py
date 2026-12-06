@@ -316,7 +316,7 @@ def _run_startup_seed() -> None:
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await asyncio.to_thread(_run_startup_seed)
-    start_scheduler()
+    start_scheduler(run_immediately=(settings.sources_mode.strip().lower() == "live"))
     try:
         yield
     finally:

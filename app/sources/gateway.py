@@ -47,7 +47,10 @@ ALLOWED_SOURCE_HOSTS: dict[str, set[str]] = {
     "contraloria": {"www.datos.gov.co"},
     "secop1": {"www.datos.gov.co"},
     "secop2": {"www.datos.gov.co"},
-    "ofac_sdn": {"sanctionslistservice.ofac.treas.gov"},
+    "ofac_sdn": {
+        "sanctionslistservice.ofac.treas.gov",
+        "wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com",
+    },
     "oauth_google": {
         "accounts.google.com",
         "oauth2.googleapis.com",
@@ -705,8 +708,8 @@ async def secure_request(
                                     raise
 
                                 # AUD-07: limpiar cabeceras sensibles y cuerpo POST en redirecciones cross-host
-                                prev_host = (urlparse(current_url).hostname or "").lower()
-                                next_host = (urlparse(next_validated_url).hostname or "").lower()
+                                prev_host = (urlsplit(current_url).hostname or "").lower()
+                                next_host = (urlsplit(next_validated_url).hostname or "").lower()
                                 if prev_host != next_host:
                                     current_headers = {
                                         k: v

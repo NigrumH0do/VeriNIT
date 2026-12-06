@@ -106,6 +106,47 @@ async def test_rnf09_blocks_redirect_to_metadata_endpoint(db_session: Session) -
 
 
 @pytest.mark.rnf("RNF-09")
+@pytest.mark.asyncio
+async def test_rnf09_allows_ofac_govcloud_redirect_and_strips_sensitive_headers() -> None:
+    """Una redireccion 302 de OFAC hacia su bucket oficial GovCloud debe permitirse y limpiar cabeceras sensibles."""
+    seen_headers: list[dict[str, str]] = []
+
+    def ofac_redirect_handler(request: httpx.Request) -> httpx.Response:
+        seen_headers.append({k.lower(): v for k, v in request.headers.items()})
+        if request.url.host == "sanctionslistservice.ofac.treas.gov":
+            return httpx.Response(
+                status_code=302,
+                headers={
+                    "Location": "https://wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com/Published/SDN.XML"
+                },
+            )
+        return httpx.Response(
+            status_code=200,
+            headers={"Content-Type": "text/xml"},
+            content=b"<?xml version='1.0'?><sdnList></sdnList>",
+        )
+
+    transport = httpx.MockTransport(ofac_redirect_handler)
+    status_code, body, media_type = await secure_request(
+        "GET",
+        "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.XML",
+        source_name="ofac_sdn",
+        headers={"Authorization": "Bearer secret-token", "Cookie": "sid=abc"},
+        expected_content_types=("text/xml", "application/xml"),
+        dns_resolver=lambda _host: ["93.184.216.34"],
+        transport=transport,
+        retries=0,
+    )
+
+    assert status_code == 200
+    assert media_type == "text/xml"
+    assert b"<sdnList>" in body
+    assert len(seen_headers) == 2
+    assert "authorization" not in seen_headers[1]
+    assert "cookie" not in seen_headers[1]
+
+
+@pytest.mark.rnf("RNF-09")
 def test_rnf09_static_scan_only_gateway_uses_httpx_and_zero_requests() -> None:
     """Prueba estatica: CERO archivos en app/ usan requests y SOLO app/sources/gateway.py importa httpx."""
     app_dir = REPO_ROOT / "app"

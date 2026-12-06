@@ -161,6 +161,7 @@ async def sync_ofac_sdn_list(
                 source_name=_OFAC_SOURCE_NAME,
                 expected_content_types=("text/xml", "application/xml"),
                 max_bytes=effective_max_bytes,
+                timeout=max(30.0, float(settings.outbound_timeout_seconds)),
             )
         except (SSRFBlockedError, CircuitOpenError, GatewayResponseError) as exc:
             logger.warning("Fallo descarga OFAC SDN: %s", exc)

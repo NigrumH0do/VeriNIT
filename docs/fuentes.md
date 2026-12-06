@@ -80,15 +80,15 @@ Todas las consultas salientes hacia internet pasan obligatoriamente por el gatew
 
 ### 2.5 OFAC SDN — US Treasury Consolidated Sanctions List (`ofac_sdn`)
 - **URL exacta:** `https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/SDN.XML`
-- **Dominio en allowlist:** `sanctionslistservice.ofac.treas.gov`
-- **Nivel y modo:** Nivel 1 · **Sincronización periódica local** en PostgreSQL (`sanctions_entries` + `source_sync_runs`) ejecutada dentro del proceso FastAPI mediante `APScheduler` cada `OFAC_SYNC_INTERVAL_HOURS` horas (por defecto `12 h`). La consulta por NIT es 100% local y no sale a internet por cada solicitud del usuario.
+- **Dominios en allowlist:** `sanctionslistservice.ofac.treas.gov` y el bucket oficial GovCloud al que redirige (`wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com`).
+- **Nivel y modo:** Nivel 1 · **Sincronización periódica local** en PostgreSQL (`sanctions_entries` + `source_sync_runs`) ejecutada dentro del proceso FastAPI mediante `APScheduler` al iniciar en modo `live` y cada `OFAC_SYNC_INTERVAL_HOURS` horas (por defecto `12 h`). La consulta por NIT es 100% local y no sale a internet por cada solicitud del usuario.
 - **Formato:** `text/xml` / `application/xml` (parseado exclusivamente con `defusedxml` bloqueando DTD, XXE y *billion laughs*).
 - **Campos XML utilizados:** `<sdnList>` → `<sdnEntry>` → `<uid>`, `<sdnType>`, `<lastName>`, `<firstName>`, `<programList>/<program>`, `<idList>/<id>/<idNumber>`, `<remarks>`.
-- **Validación de integridad (RNF-16):** antes de reemplazar la tabla `sanctions_entries`, `app/sources/sync.py` verifica tamaño permitido (`64 bytes .. 15 MB`), checksum SHA-256 en tiempo constante (cuando se suministra valor esperado), parseo seguro con `defusedxml`, nodo raíz `<sdnList>` y número mínimo de registros. Ante cualquier fallo se registra `SourceSyncRun(status="REJECTED")` y **se preserva intacta la última lista válida**.
+- **Validación de integridad (RNF-16):** antes de reemplazar la tabla `sanctions_entries`, `app/sources/sync.py` verifica tamaño permitido (`64 bytes .. 50 MB`), checksum SHA-256 en tiempo constante (cuando se suministra valor esperado), parseo seguro con `defusedxml`, nodo raíz `<sdnList>` y número mínimo de registros. Ante cualquier fallo se registra `SourceSyncRun(status="REJECTED")` y **se preserva intacta la última lista válida**.
 - **Reglas de riesgo y manejo de homónimos:**
   - `OFAC-NIT-01` (`HIGH`, +85 pts, `coincidencia_tipo="exacta_nit"`): coincidencia exacta del NIT en `<idNumber>`.
   - `OFAC-HOMONIMO-01` (`MEDIUM`, +35 pts, `coincidencia_tipo="homonimo_nombre"`): coincidencia únicamente por razón social normalizada. Incluye advertencia explícita de **posible homónimo** para revisión manual y nunca se afirma como coincidencia confirmada por NIT.
-- **Límites conocidos:** El archivo `SDN.XML` supera varios megabytes; se limita a `OUTBOUND_MAX_RESPONSE_BYTES` (`15 MB`) y se sincroniza en segundo plano para evitar latencia en consultas interactivas.
+- **Límites conocidos:** El archivo `SDN.XML` ronda los ~30 MB; se limita a `OUTBOUND_MAX_RESPONSE_BYTES` (`50 MB`) y se sincroniza en segundo plano para evitar latencia en consultas interactivas.
 - **CAPTCHA:** No requiere.
 - **Términos de uso:** Obra del Gobierno Federal de los Estados Unidos (U.S. Department of the Treasury — OFAC) de dominio público (*Public Domain*, 17 U.S.C. § 105), publicada expresamente para consulta y descarga automatizada de cumplimiento.
 

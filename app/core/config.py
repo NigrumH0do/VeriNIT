@@ -60,7 +60,7 @@ class Settings(BaseSettings):
 
     outbound_timeout_seconds: int = 10
     outbound_max_concurrent: int = 5
-    outbound_max_response_bytes: int = 15728640  # 15 MB (para listas XML OFAC)
+    outbound_max_response_bytes: int = 52428800  # 50 MB (para lista XML OFAC SDN ~30 MB)
     captcha_ttl_seconds: int = 180
 
     security_event_alert_threshold: int = 10
