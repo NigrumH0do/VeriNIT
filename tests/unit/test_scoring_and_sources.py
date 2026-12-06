@@ -489,6 +489,74 @@ async def test_real_adapters_parsing_and_error_degradation(monkeypatch: pytest.M
     assert rues_res.entidad is not None and rues_res.entidad["legal_name"] == "CONSTRUCTORA DEMO S.A.S."
     assert rues_res.alertas[0].regla_id == "RUES-01"
 
+    # 1b. RUES con toma de posesion / medida de intervencion -> RUES-03 (HIGH, 80 pts -> semaforo ROJO)
+    async def fake_rues_intervenida(*args: Any, **kwargs: Any) -> Any:
+        return [
+            {
+                "razon_social": "MAS RAPIDO MOTOS S.A.S. EN TOMA DE POSESIÓN COMO MEDIDA DE INTERVENCIÓN",
+                "camara_comercio": "ABURRA SUR",
+                "matricula": "239879",
+                "estado_matricula": "ACTIVA",
+                "ultimo_ano_renovado": "2026",
+                "fecha_vigencia": "99991231",
+                "fecha_actualizacion": "2026/01/17 19:50:19.817000000",
+            }
+        ]
+
+    monkeypatch.setattr("app.sources.adapters.rues.secure_get_json", fake_rues_intervenida)
+    rues_int = await RuesAdapter().fetch("901480064-8")
+    assert rues_int.estado == "ok"
+    rues_03 = next(a for a in rues_int.alertas if a.regla_id == "RUES-03")
+    assert rues_03.severidad == "HIGH" and rues_03.puntaje >= 80
+    assert rues_03.fecha_evento == "2026-01-17"
+    scored_int = evaluate_scoring("901480064-8", rues_int.entidad, [rues_int])
+    assert scored_int["assessment"]["risk_level"] == "HIGH"
+    assert scored_int["assessment"]["semaforo"] == "🔴"
+
+    # 1c. RUES en reorganizacion, matricula cancelada y vigencia vencida -> RUES-04 + RUES-05 + RUES-06
+    async def fake_rues_cancelada(*args: Any, **kwargs: Any) -> Any:
+        return [
+            {
+                "razon_social": "COMERCIALIZADORA EJEMPLO S.A.S. EN REORGANIZACION",
+                "camara_comercio": "BOGOTA",
+                "matricula": "999111",
+                "estado_matricula": "CANCELADA",
+                "ultimo_ano_renovado": "2026",
+                "fecha_vigencia": "20201231",
+            }
+        ]
+
+    monkeypatch.setattr("app.sources.adapters.rues.secure_get_json", fake_rues_cancelada)
+    rues_canc = await RuesAdapter().fetch("900100201-8")
+    rule_ids = {a.regla_id for a in rues_canc.alertas}
+    assert {"RUES-04", "RUES-05", "RUES-06"}.issubset(rule_ids)
+
+    # 1d. Sin falso positivo por palabra "INTERVENCION" en nombre comercial ni por traslado de domicilio con matricula activa
+    async def fake_rues_no_fp(*args: Any, **kwargs: Any) -> Any:
+        return [
+            {
+                "razon_social": "CLINICA DE INTERVENCION CARDIACA S.A.S.",
+                "camara_comercio": "CALI",
+                "matricula": "111222",
+                "estado_matricula": "MATRÍCULA CANCELADA POR TRASLADO DE DOMICILIO",
+                "ultimo_ano_renovado": "2025",
+            },
+            {
+                "razon_social": "CLINICA DE INTERVENCION CARDIACA S.A.S.",
+                "camara_comercio": "BOGOTA",
+                "matricula": "333444",
+                "estado_matricula": "ACTIVA",
+                "ultimo_ano_renovado": "2026",
+                "fecha_vigencia": "99991231",
+            },
+        ]
+
+    monkeypatch.setattr("app.sources.adapters.rues.secure_get_json", fake_rues_no_fp)
+    rues_clean = await RuesAdapter().fetch("900100201-8")
+    assert rues_clean.estado == "sin_hallazgos"
+    assert rues_clean.alertas == []
+    assert rues_clean.entidad is not None and rues_clean.entidad["matricula"] == "333444"
+
     # 2. SECOP II inactivo -> alerta SECOP2-01
     async def fake_secop2_json(*args: Any, **kwargs: Any) -> Any:
         return [

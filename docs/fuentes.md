@@ -29,10 +29,14 @@ Todas las consultas salientes hacia internet pasan obligatoriamente por el gatew
 - **Nivel y modo:** Nivel 1 · Consulta en vivo vía API abierta Socrata (Fase 1 de resolución de entidad).
 - **Formato:** `application/json`
 - **Parámetro de consulta:** `numero_identificacion=<NIT_BASE>` (solo 6–10 dígitos ASCII validados, sin SoQL libre) + `$limit=10`.
-- **Campos utilizados:** `codigo_camara`, `camara_comercio`, `matricula`, `razon_social`, `clase_identificacion`, `numero_identificacion`, `cod_ciiu_act_econ_pri`, `fecha_matricula`, `ultimo_ano_renovado`, `fecha_vigencia`.
+- **Campos utilizados:** `codigo_camara`, `camara_comercio`, `matricula`, `razon_social`, `clase_identificacion`, `numero_identificacion`, `cod_ciiu_act_econ_pri`, `estado_matricula`, `fecha_matricula`, `ultimo_ano_renovado`, `fecha_vigencia`, `fecha_actualizacion`.
 - **Reglas de riesgo aplicadas:**
   - `RUES-01` (`MEDIUM`, +30 pts): matrícula mercantil sin renovación por más de 2 años.
   - `RUES-02` (`LOW`, +15 pts): atraso de 1–2 años en la renovación de matrícula mercantil.
+  - `RUES-03` (`HIGH`, +80 pts): medida de intervención, toma de posesión o liquidación judicial/forzosa/obligatoria en la razón social oficial (Decreto 4334 de 2008 / Ley 1116 de 2006).
+  - `RUES-04` (`MEDIUM`, +45 pts): sociedad en liquidación voluntaria, disolución o proceso concursal de reorganización/reestructuración/concordato.
+  - `RUES-05` (`MEDIUM`, +40 pts): matrícula mercantil en estado `CANCELADA` o `INACTIVA` en `estado_matricula`.
+  - `RUES-06` (`MEDIUM`, +30 pts): término de vigencia societaria (`fecha_vigencia`) vencido.
 - **Límites conocidos:** Socrata aplica cuotas de tasa anónima para clientes sin app token; se mitiga con caché Redis (TTL 3600 s), semáforo global de máximo 5 consultas concurrentes y circuit breaker. El conjunto abierto se actualiza periódicamente por Confecámaras y puede presentar rezago frente al registro en tiempo real.
 - **CAPTCHA:** No requiere.
 - **Términos de uso:** Portal de Datos Abiertos de Colombia (`datos.gov.co`), datos públicos bajo licencia abierta del Gobierno de Colombia (Ley 1712 de 2014 — Transparencia y Acceso a la Información Pública).

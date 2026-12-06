@@ -8,9 +8,10 @@ sin captcha a traves del gateway de salida seguro (RNF-09).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import re
 from typing import Any
+import unicodedata
 from urllib.parse import urlencode
 
 from app.core.config import get_settings
@@ -23,6 +24,37 @@ from app.sources.gateway import (
 )
 
 _NON_DIGITS_RE = re.compile(r"\D+")
+
+# Expresiones legales obligatorias en razon social RUES (Decreto 4334/2008, Ley 1116/2006, C. de Co.)
+_RUES_HIGH_RISK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("toma de posesion", re.compile(r"\bTOMA\s+DE\s+POSESION\b")),
+    ("medida de intervencion", re.compile(r"\bMEDIDA\s+DE\s+INTERVENCION\b")),
+    ("en intervencion", re.compile(r"\bEN\s+INTERVENCION\b")),
+    (
+        "intervencion judicial/administrativa",
+        re.compile(r"\bINTERVENCION\s+(?:JUDICIAL|ADMINISTRATIVA|FORZOSA|ESTATAL)\b"),
+    ),
+    ("liquidacion judicial", re.compile(r"\bLIQUIDACION\s+JUDICIAL\b")),
+    ("liquidacion obligatoria", re.compile(r"\bLIQUIDACION\s+OBLIGATORIA\b")),
+    ("liquidacion forzosa", re.compile(r"\bLIQUIDACION\s+FORZOSA\b")),
+    ("liquidacion por adjudicacion", re.compile(r"\bLIQUIDACION\s+POR\s+ADJUDICACION\b")),
+)
+
+_RUES_MEDIUM_RISK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("en liquidacion", re.compile(r"\bEN\s+LIQUIDACION\b")),
+    ("en reorganizacion", re.compile(r"\bEN\s+REORGANIZACION\b")),
+    ("en reestructuracion", re.compile(r"\bEN\s+REESTRUCTURACION\b")),
+    ("en concordato", re.compile(r"\bEN\s+CONCORDATO\b")),
+    ("sociedad disuelta", re.compile(r"\bDISUELTA\b")),
+)
+
+
+def _normalize_ascii_upper(value: str) -> str:
+    if not value:
+        return ""
+    decomposed = unicodedata.normalize("NFKD", value)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return " ".join(stripped.upper().split()).strip()
 
 
 def _extract_nit_base(nit: str) -> str:
@@ -55,11 +87,25 @@ def _normalize_date(value: Any) -> str | None:
     text = _clean_text(value, 32)
     if not text:
         return None
-    if len(text) >= 10 and re.match(r"^\d{4}-\d{2}-\d{2}", text):
-        return text[:10]
+    if len(text) >= 10 and re.match(r"^\d{4}[/-]\d{2}[/-]\d{2}", text):
+        return text[:10].replace("/", "-")
     if len(text) == 8 and text.isdigit():
         return f"{text[:4]}-{text[4:6]}-{text[6:8]}"
     return text[:16]
+
+
+def _parse_iso_date(value: str | None) -> date | None:
+    if not value or not re.match(r"^\d{4}-\d{2}-\d{2}$", value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def _is_active_matricula(record: dict[str, Any]) -> bool:
+    est = _normalize_ascii_upper(_clean_text(record.get("estado_matricula"), 80))
+    return est == "ACTIVA" or est.startswith("MATRICULA NUEVA")
 
 
 class RuesAdapter(FuenteAdapter):
@@ -173,20 +219,27 @@ class RuesAdapter(FuenteAdapter):
                 detalle_estado="Consulta exitosa en RUES; sin registros coincidentes para el NIT.",
             )
 
-        # Seleccionar el registro mas recientemente renovado
+        # Priorizar matricula activa y el registro mas recientemente renovado (evita falsos positivos por traslado)
         records.sort(
-            key=lambda r: _extract_year(r.get("ultimo_ano_renovado")) or 0,
+            key=lambda r: (
+                1 if _is_active_matricula(r) else 0,
+                _extract_year(r.get("ultimo_ano_renovado")) or 0,
+            ),
             reverse=True,
         )
         primary = records[0]
 
         razon_social = _clean_text(primary.get("razon_social"), 200)
+        razon_norm = _normalize_ascii_upper(razon_social)
         camara = _clean_text(primary.get("camara_comercio"), 120)
         codigo_camara = _clean_text(primary.get("codigo_camara"), 32)
         matricula = _clean_text(primary.get("matricula"), 64)
         ciiu = _clean_text(primary.get("cod_ciiu_act_econ_pri"), 32)
+        estado_matricula_raw = _clean_text(primary.get("estado_matricula"), 80)
+        estado_matricula_norm = _normalize_ascii_upper(estado_matricula_raw)
         fecha_matricula = _normalize_date(primary.get("fecha_matricula"))
         fecha_vigencia = _normalize_date(primary.get("fecha_vigencia"))
+        fecha_actualizacion = _normalize_date(primary.get("fecha_actualizacion"))
         ultimo_ano_raw = _clean_text(primary.get("ultimo_ano_renovado"), 16)
         ultimo_ano = _extract_year(ultimo_ano_raw)
         founded_year = _extract_year(fecha_matricula)
@@ -194,6 +247,7 @@ class RuesAdapter(FuenteAdapter):
         current_year = now_dt.year
         alertas: list[AlertaFuente] = []
 
+        # Regla RUES-01 / RUES-02: atraso en renovacion de matricula mercantil
         if ultimo_ano is not None and ultimo_ano < current_year - 2:
             status_label = f"Matricula sin renovacion reciente (ultimo ano: {ultimo_ano})"
             alertas.append(
@@ -242,6 +296,106 @@ class RuesAdapter(FuenteAdapter):
                 else "Registrada en RUES"
             )
 
+        # Regla RUES-03 / RUES-04: medidas de intervencion, toma de posesion, liquidacion o insolvencia en razon social
+        matched_high = [
+            label for label, pattern in _RUES_HIGH_RISK_PATTERNS if pattern.search(razon_norm)
+        ]
+        if matched_high:
+            matched_str = ", ".join(matched_high)
+            status_label = f"Intervenida / Liquidacion judicial ({estado_matricula_raw or 'RUES'})"
+            alertas.append(
+                AlertaFuente(
+                    fuente=self.nombre,
+                    titulo="Medida de intervencion, toma de posesion o liquidacion judicial en RUES",
+                    detalle=(
+                        f"La razon social oficial registrada en RUES ('{razon_social}') incluye "
+                        f"indicador legal critico ({matched_str}). En Colombia estas anotaciones son "
+                        f"incorporadas por orden de autoridad competente (ej. Superintendencia de Sociedades, "
+                        f"Decreto 4334 de 2008 sobre captacion no autorizada o Ley 1116 de 2006)."
+                    ),
+                    severidad="HIGH",
+                    puntaje=80,
+                    regla_id="RUES-03",
+                    fecha_evento=fecha_actualizacion,
+                    consultado_en=now_iso,
+                    url_fuente=query_url,
+                    coincidencia_tipo="exacta_nit",
+                    referencia=matricula or nit_base,
+                )
+            )
+        else:
+            matched_medium = [
+                label for label, pattern in _RUES_MEDIUM_RISK_PATTERNS if pattern.search(razon_norm)
+            ]
+            if matched_medium:
+                matched_str = ", ".join(matched_medium)
+                status_label = f"En proceso concursal o liquidacion ({estado_matricula_raw or 'RUES'})"
+                alertas.append(
+                    AlertaFuente(
+                        fuente=self.nombre,
+                        titulo="Sociedad en liquidacion, disolucion o proceso concursal (RUES)",
+                        detalle=(
+                            f"La razon social oficial en RUES ('{razon_social}') registra estado legal "
+                            f"de alerta ({matched_str}). Requiere debida diligencia reforzada antes de contratar."
+                        ),
+                        severidad="MEDIUM",
+                        puntaje=45,
+                        regla_id="RUES-04",
+                        fecha_evento=fecha_actualizacion,
+                        consultado_en=now_iso,
+                        url_fuente=query_url,
+                        coincidencia_tipo="exacta_nit",
+                        referencia=matricula or nit_base,
+                    )
+                )
+
+        # Regla RUES-05: matricula mercantil cancelada o inactiva en campo `estado_matricula`
+        if estado_matricula_norm and (
+            "CANCELADA" in estado_matricula_norm or "INACTIVA" in estado_matricula_norm
+        ):
+            if not matched_high:
+                status_label = estado_matricula_raw
+            alertas.append(
+                AlertaFuente(
+                    fuente=self.nombre,
+                    titulo="Matricula mercantil cancelada o inactiva en RUES",
+                    detalle=(
+                        f"La entidad '{razon_social or nit}' (matricula {matricula or 'N/D'}, "
+                        f"camara {camara or 'N/D'}) figura en RUES con estado_matricula='{estado_matricula_raw}'."
+                    ),
+                    severidad="MEDIUM",
+                    puntaje=40,
+                    regla_id="RUES-05",
+                    fecha_evento=fecha_actualizacion,
+                    consultado_en=now_iso,
+                    url_fuente=query_url,
+                    coincidencia_tipo="exacta_nit",
+                    referencia=matricula or nit_base,
+                )
+            )
+
+        # Regla RUES-06: vigencia societaria vencida (excluyendo 9999-12-31 = termino indefinido)
+        vigencia_dt = _parse_iso_date(fecha_vigencia)
+        if vigencia_dt is not None and vigencia_dt.year < 2900 and vigencia_dt < now_dt.date():
+            alertas.append(
+                AlertaFuente(
+                    fuente=self.nombre,
+                    titulo="Termino de vigencia societaria vencido en RUES",
+                    detalle=(
+                        f"La entidad '{razon_social or nit}' reporta fecha_vigencia='{fecha_vigencia}', "
+                        f"anterior a la fecha actual ({now_dt.date().isoformat()})."
+                    ),
+                    severidad="MEDIUM",
+                    puntaje=30,
+                    regla_id="RUES-06",
+                    fecha_evento=fecha_vigencia,
+                    consultado_en=now_iso,
+                    url_fuente=query_url,
+                    coincidencia_tipo="exacta_nit",
+                    referencia=matricula or nit_base,
+                )
+            )
+
         entidad: dict[str, Any] = {
             "nit": nit,
             "legal_name": razon_social or None,
@@ -254,6 +408,7 @@ class RuesAdapter(FuenteAdapter):
             "camara_comercio": camara or None,
             "matricula": matricula or None,
             "ultimo_ano_renovado": ultimo_ano_raw or None,
+            "estado_matricula": estado_matricula_raw or None,
             "fecha_matricula": fecha_matricula,
             "fecha_vigencia": fecha_vigencia,
         }
@@ -270,7 +425,7 @@ class RuesAdapter(FuenteAdapter):
                 max_stale_segundos=self.max_stale_segundos,
                 entidad=entidad,
                 detalle_estado=(
-                    f"Entidad ubicada en RUES con {len(alertas)} alerta(s) de vigencia mercantil."
+                    f"Entidad ubicada en RUES con {len(alertas)} alerta(s) de estado o vigencia mercantil."
                 ),
             )
 

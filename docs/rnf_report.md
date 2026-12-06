@@ -1,6 +1,6 @@
 # Reporte Automatizado de Verificación de RNF — VeriNIT
 
-> Generado automáticamente por `scripts/generate_rnf_report.py` (`make verify`) el **2026-12-06 16:03:59 UTC**.
+> Generado automáticamente por `scripts/generate_rnf_report.py` (`make verify`) el **2026-12-06 16:11:23 UTC**.
 > Regla objetiva (`PLAN.md` §4b): un RNF solo se marca **✅** si todas sus pruebas `@pytest.mark.rnf("RNF-XX")` pasan (`passed > 0`, `failed == 0`) **y** existen todos sus archivos requeridos en `evidence/`.
 
 ## 1. Resumen Ejecutivo
