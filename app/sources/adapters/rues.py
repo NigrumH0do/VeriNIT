@@ -396,6 +396,11 @@ class RuesAdapter(FuenteAdapter):
                 )
             )
 
+        rl_doc_type = _normalize_ascii_upper(_clean_text(primary.get("clase_identificacion_rl"), 64))
+        rl_doc_number = _NON_DIGITS_RE.sub(
+            "", _clean_text(primary.get("num_identificacion_representante_legal"), 32)
+        )
+
         entidad: dict[str, Any] = {
             "nit": nit,
             "legal_name": razon_social or None,
@@ -411,6 +416,8 @@ class RuesAdapter(FuenteAdapter):
             "estado_matricula": estado_matricula_raw or None,
             "fecha_matricula": fecha_matricula,
             "fecha_vigencia": fecha_vigencia,
+            "_legal_rep_doc_type": rl_doc_type or None,
+            "_legal_rep_doc_number": rl_doc_number or None,
         }
 
         if alertas:

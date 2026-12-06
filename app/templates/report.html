@@ -337,6 +337,8 @@
                   <div class="alert-record-badges">
                     {% if is_homonym %}
                       <span class="badge badge-homonym">Posible homónimo (nombre)</span>
+                    {% elif match_type == 'representante_legal' %}
+                      <span class="badge badge-neutral">Representante legal (RUES)</span>
                     {% else %}
                       <span class="badge badge-neutral">Coincidencia exacta NIT</span>
                     {% endif %}

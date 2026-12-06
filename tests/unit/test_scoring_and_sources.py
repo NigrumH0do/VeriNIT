@@ -28,9 +28,12 @@ from app.sources.adapters.ofac_sdn import (
     normalize_entity_name,
     strip_legal_suffixes,
 )
+from app.sources.adapters.procuraduria_siri import ProcuraduriaSiriAdapter
 from app.sources.adapters.rues import RuesAdapter
 from app.sources.adapters.secop1 import Secop1Adapter
 from app.sources.adapters.secop2 import Secop2Adapter
+from app.sources.adapters.secop2_multas import Secop2MultasAdapter
+from app.sources.adapters.sic import SicAdapter
 from app.sources.adapters.simulated import SimulatedAdapter, build_simulated_adapters
 from app.sources.base import AlertaFuente, FuenteAdapter, ResultadoFuente
 from app.sources.gateway import CircuitBreaker, GatewayResponseError
@@ -631,3 +634,176 @@ def test_circuit_breaker_lifecycle() -> None:
     assert cb.allow_request("rues") is True
     cb.record_success("rues")
     assert cb.allow_request("rues") is True
+
+
+@pytest.mark.asyncio
+async def test_nit_10digit_variants_and_new_sanctions_adapters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 1. Contraloria encuentra sancion guardada con 10 digitos (NIT + DV) cuando 9 digitos viene vacio
+    async def fake_cgr_10d(url: str, *, source_name: str, params: dict[str, Any] | None = None, **kwargs: Any) -> Any:
+        if params and params.get("n_mero_de_identificaci_n") == "8600345941":
+            return [
+                {
+                    "raz_n_social_de_la_entidad": "ENTIDAD DEMO FISCAL",
+                    "n_mero_de_identificaci_n": "8600345941",
+                    "tipo_de_sanci_n_multa": "Fallo con Responsabilidad Fiscal",
+                    "monto_de_la_multa_o_sanci": "$ 100,000,000",
+                    "fecha_de_firmeza_de_la_decisi": "2024-05-10T00:00:00.000",
+                }
+            ]
+        return []
+
+    monkeypatch.setattr("app.sources.adapters.contraloria.secure_get_json", fake_cgr_10d)
+    cgr_10 = await ContraloriaAdapter().fetch("860034594-1")
+    assert cgr_10.estado == "ok"
+    assert len(cgr_10.alertas) == 1
+    assert cgr_10.alertas[0].regla_id == "CONTRALORIA-01"
+    assert "8600345941" in cgr_10.url_fuente
+
+    # 2. SECOP I encuentra sancion guardada con 10 digitos (NIT + DV) y deduplica
+    async def fake_s1_10d(url: str, *, source_name: str, params: dict[str, Any] | None = None, **kwargs: Any) -> Any:
+        if params and params.get("documento_contratista") == "8000999501":
+            return [
+                {
+                    "nombre_entidad": "ALCALDIA DEMO",
+                    "numero_de_resolucion": "RES-10D",
+                    "numero_de_contrato": "CT-10D",
+                    "nombre_contratista": "EMPRESA 10D SAS",
+                    "valor_sancion": "12064000",
+                    "fecha_de_firmeza": "2024-02-01",
+                }
+            ]
+        return []
+
+    monkeypatch.setattr("app.sources.adapters.secop1.secure_get_json", fake_s1_10d)
+    s1_10 = await Secop1Adapter().fetch("800099950-1")
+    assert s1_10.estado == "ok"
+    assert len(s1_10.alertas) == 1
+    assert s1_10.alertas[0].regla_id == "SECOP1-01"
+
+    # 3. SECOP II Multas: solo acepta 'Publicado por el administrador de la plataforma', rechaza Borrador/Rechazado
+    async def fake_s2m(*args: Any, **kwargs: Any) -> Any:
+        return [
+            {
+                "nombre_proveedor_objeto_de": "PRAN CONSTRUCCIONES SAS",
+                "nombre_entidad_creadora": "ENTIDAD A",
+                "tipo_de_sancion": "Multa",
+                "numero_de_acto": "ACT-BORRADOR",
+                "id_contrato": "C-1",
+                "valor": "90000000",
+                "fecha_evento": "2024-01-10T00:00:00.000",
+                "estado": "Borrador",
+            },
+            {
+                "nombre_proveedor_objeto_de": "PRAN CONSTRUCCIONES SAS",
+                "nombre_entidad_creadora": "ENTIDAD B",
+                "tipo_de_sancion": "Multa",
+                "numero_de_acto": "ACT-RECH",
+                "id_contrato": "C-2",
+                "valor": "90000000",
+                "fecha_evento": "2024-01-11T00:00:00.000",
+                "estado": "Rechazado por el administrador de la plataforma",
+            },
+            {
+                "nombre_proveedor_objeto_de": "PRAN CONSTRUCCIONES SAS",
+                "nombre_entidad_creadora": "ENTIDAD C",
+                "tipo_de_sancion": "Multa",
+                "numero_de_acto": "ACT-PUB-1",
+                "id_contrato": "C-3",
+                "valor": "162506622.000000",
+                "fecha_evento": "2023-04-21T00:00:00.000",
+                "estado": "Publicado por el administrador de la plataforma",
+            },
+        ]
+
+    monkeypatch.setattr("app.sources.adapters.secop2_multas.secure_get_json", fake_s2m)
+    s2m_res = await Secop2MultasAdapter().fetch("900535486-7", company_name="PRAN CONSTRUCCIONES SAS -")
+    assert s2m_res.estado == "ok"
+    assert len(s2m_res.alertas) == 1
+    assert s2m_res.alertas[0].regla_id == "SECOP2-MULTA-02"
+    assert s2m_res.alertas[0].coincidencia_tipo == "homonimo_nombre"
+
+    # 4. SIC Sanciones en firme: coincidencia exacta normalizada (incluye formato 'NOMBRE - SIGLA')
+    async def fake_sic(*args: Any, **kwargs: Any) -> Any:
+        return [
+            {
+                "radicado": "24 503714",
+                "res_sancion": "40639",
+                "fecha_emitida": "2026-05-29T00:00:00.000",
+                "multado": "MICREDITOYA MICROFINANCIERA SAS - MICREDITOYA",
+                "valor": "353999520",
+                "conducta": "Usura",
+                "sector": "Servicios de financiación",
+            },
+            {
+                "radicado": "24 999999",
+                "res_sancion": "99999",
+                "fecha_emitida": "2026-05-29T00:00:00.000",
+                "multado": "OTRA MICROFINANCIERA COMPLETAMENTE DISTINTA SAS",
+                "valor": "10000000",
+                "conducta": "Otra",
+                "sector": "Otro",
+            },
+        ]
+
+    monkeypatch.setattr("app.sources.adapters.sic.secure_get_json", fake_sic)
+    sic_res = await SicAdapter().fetch("901082203-8", company_name="MICREDITOYA MICROFINANCIERA S.A.S.")
+    assert sic_res.estado == "ok"
+    assert len(sic_res.alertas) == 1
+    assert sic_res.alertas[0].regla_id == "SIC-02"
+    assert sic_res.alertas[0].coincidencia_tipo == "homonimo_nombre"
+
+    # 5. Procuraduria SIRI + orquestador: cruza cedula RL desde RUES, enmascara documento y no lo filtra en salida publica
+    async def fake_rues_with_rl(*args: Any, **kwargs: Any) -> Any:
+        return [
+            {
+                "razon_social": "EMPRESA CON RL SANCIONADO S.A.S.",
+                "camara_comercio": "BOGOTA",
+                "matricula": "555666",
+                "estado_matricula": "ACTIVA",
+                "ultimo_ano_renovado": "2026",
+                "clase_identificacion_rl": "CEDULA DE CIUDADANIA",
+                "num_identificacion_representante_legal": "7534386",
+            }
+        ]
+
+    async def fake_siri(*args: Any, **kwargs: Any) -> Any:
+        return [
+            {
+                "numero_siri": "100011730",
+                "tipo_inhabilidad": "DISCIPLINARIO",
+                "numero_identificacion": "7534386        ",
+                "sanciones": "MULTA",
+                "autoridad": "PROCURADURIA",
+                "fecha_efectos_juridicos": "15/06/2023",
+            }
+        ]
+
+    monkeypatch.setattr("app.sources.adapters.rues.secure_get_json", fake_rues_with_rl)
+    monkeypatch.setattr("app.sources.adapters.procuraduria_siri.secure_get_json", fake_siri)
+    orch_res = await query_all_sources(
+        "900100201-8",
+        adapters=[RuesAdapter(), ProcuraduriaSiriAdapter()],
+        use_cache=False,
+    )
+    siri_out = next(s for s in orch_res["sources"] if s["codigo"] == "procuraduria_siri")
+    rues_out = next(s for s in orch_res["sources"] if s["codigo"] == "rues")
+    assert siri_out["estado"] == "ok"
+    assert siri_out["alertas"][0]["regla_id"] == "PROCURADURIA-01"
+    assert siri_out["alertas"][0]["coincidencia_tipo"] == "representante_legal"
+    # Ley 1581: cedula completa nunca expuesta en detalle, URL ni campos publicos de entidad
+    assert "7534386" not in siri_out["alertas"][0]["detalle"]
+    assert "****4386" in siri_out["alertas"][0]["detalle"]
+    assert "7534386" not in siri_out["url_fuente"]
+    assert not any(k.startswith("_") for k in (rues_out.get("entidad") or {}))
+
+    # Sin cedula (ej. pasaporte) retorna sin_hallazgos limpio
+    siri_pass = await ProcuraduriaSiriAdapter().fetch(
+        "901325322-0",
+        company_name="REAL S.A.S.",
+        entity_context={"doc_type": "PASAPORTE", "doc_number": "105598"},
+    )
+    assert siri_pass.estado == "sin_hallazgos"
+    assert siri_pass.alertas == []
+

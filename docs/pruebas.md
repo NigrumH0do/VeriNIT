@@ -2,7 +2,7 @@
 
 > **Proyecto:** VeriNIT — Plataforma OSINT de Informes de Riesgo Empresarial por NIT (Colombia)  
 > **Marco de pruebas:** `pytest 9.2.0` + `pytest-asyncio 1.5.0` ejecutados dentro de `verinit-app` contra **PostgreSQL 16** y **Redis 7** reales y el borde **Nginx + ModSecurity WAF**  
-> **Cobertura verificada:** **89 / 89 pruebas en verde** (`12` unitarias en `tests/unit/` + `77` casos de seguridad distribuidos en `23` archivos `tests/security/test_rnf_01..23`) · Reporte objetivo: [`docs/rnf_report.md`](./rnf_report.md)
+> **Cobertura verificada:** **90 / 90 pruebas en verde** (`13` unitarias en `tests/unit/` + `77` casos de seguridad distribuidos en `23` archivos `tests/security/test_rnf_01..23`) · Reporte objetivo: [`docs/rnf_report.md`](./rnf_report.md)
 
 ---
 
@@ -49,17 +49,17 @@ Las pruebas automatizadas in-process se complementan con:
 
 ---
 
-## 2. Resumen Cuantitativo de la Suite (89 Pruebas Totales)
+## 2. Resumen Cuantitativo de la Suite (90 Pruebas Totales)
 
 | Bloque | Archivos | Funciones `def test_` | Casos Ejecutados (`pytest`) | Estado |
 |---|---:|---:|---:|---|
-| **Pruebas Unitarias** (`tests/unit/`) | 1 | 12 | **12** | ✅ `12/12` |
+| **Pruebas Unitarias** (`tests/unit/`) | 1 | 13 | **13** | ✅ `13/13` |
 | **Pruebas de Seguridad** (`tests/security/`) | 23 | 69 *(1 parametrizada × 9 URLs en RNF-09)* | **77** | ✅ `77/77` |
-| **Total Suite VeriNIT** | **24** | **81** | **89** | ✅ **`89/89`** |
+| **Total Suite VeriNIT** | **24** | **82** | **90** | ✅ **`90/90`** |
 
 ---
 
-## 3. Catálogo de Pruebas Unitarias (`tests/unit/test_scoring_and_sources.py` — 12 Pruebas)
+## 3. Catálogo de Pruebas Unitarias (`tests/unit/test_scoring_and_sources.py` — 13 Pruebas)
 
 Archivo: [`tests/unit/test_scoring_and_sources.py`](../tests/unit/test_scoring_and_sources.py)
 
@@ -77,6 +77,7 @@ Archivo: [`tests/unit/test_scoring_and_sources.py`](../tests/unit/test_scoring_a
 | U-10 | `test_real_adapters_parsing_and_error_degradation` | Verificar normalización de los 4 adaptadores Socrata reales (`Rues`, `Secop2`, `Contraloria`, `Secop1`), reglas RUES de intervención/cancelación/vigencia y degradación ante error. | `monkeypatch` sobre `secure_get_json` de cada adaptador. | Respuestas JSON simuladas (atraso RUES >2 años, toma de posesión/intervención, reorganización+cancelada+vigencia vencida, clínica con traslado de domicilio + matrícula activa, proveedor SECOP II inactivo, fallo 503 en Contraloría, multa SECOP I de 85M COP). | Disparan `RUES-01`, `RUES-03` (`HIGH`, 🔴), `RUES-04`/`RUES-05`/`RUES-06`, cero falsos positivos con matrícula activa, `SECOP2-01`, degradación `no_disponible` sin excepción y `SECOP1-02` (`HIGH`) respectivamente. |
 | U-11 | `test_ofac_name_normalization_and_homonym_matching` | Verificar normalización de tildes/sufijos societarios y detección de homónimos OFAC. | Funciones de `app/sources/adapters/ofac_sdn.py`. | `"Inversiónes Portuárias del Magdalena S.A.S."` comparado contra variante `LTDA` y contra otra compañía. | Normaliza a mayúsculas ASCII sin sufijo legal; retorna `True` para homónimo y `False` para razón social distinta. |
 | U-12 | `test_circuit_breaker_lifecycle` | Verificar estados cerrado → abierto → semi-abierto → cerrado del `CircuitBreaker`. | `CircuitBreaker(failure_threshold=3, recovery_timeout_seconds=60.0)` con reloj simulado. | 3 fallos consecutivos en `rues`, avance `+30s`, avance `+31s` y `record_success`. | Se abre tras el 3.er fallo, permanece abierto a los 30 s, permite intento *half-open* tras 60 s y cierra al tener éxito. |
+| U-13 | `test_nit_10digit_variants_and_new_sanctions_adapters` | Verificar cruce de NIT 9/10 dígitos (con DV) en Contraloría/SECOP I y reglas/privacidad de `Secop2Multas`, `Sic` y `ProcuraduriaSiri`. | `monkeypatch` sobre `secure_get_json` de cada adaptador. | Registros en 10 dígitos (`8600345941`, `8000999501`), multas SECOP II (borrador/rechazado/publicado), sanciones SIC (`NOMBRE - SIGLA`) y cruce RUES → SIRI con cédula rellenada con espacios. | Disparan `CONTRALORIA-01`, `SECOP1-01`, `SECOP2-MULTA-02` (descartando borradores/rechazados), `SIC-02`, `PROCURADURIA-01` enmascarando cédula (`****4386`) y limpiando campos `_` internos. |
 
 ---
 

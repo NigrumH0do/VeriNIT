@@ -24,7 +24,7 @@ class AlertaFuente:
     fecha_evento: str | None
     consultado_en: str
     url_fuente: str
-    coincidencia_tipo: Literal["exacta_nit", "homonimo_nombre"] = "exacta_nit"
+    coincidencia_tipo: Literal["exacta_nit", "homonimo_nombre", "representante_legal"] = "exacta_nit"
     referencia: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
@@ -81,6 +81,7 @@ class FuenteAdapter(ABC):
     ttl_segundos: int = 3600
     max_stale_segundos: int = 86400
     url_base: str = ""
+    accepts_entity_context: bool = False
 
     @abstractmethod
     async def fetch(

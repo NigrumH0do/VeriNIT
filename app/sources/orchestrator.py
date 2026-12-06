@@ -23,9 +23,12 @@ from app.core.config import get_settings
 from app.core.redis_client import get_redis
 from app.sources.adapters.contraloria import ContraloriaAdapter
 from app.sources.adapters.ofac_sdn import OfacSdnAdapter
+from app.sources.adapters.procuraduria_siri import ProcuraduriaSiriAdapter
 from app.sources.adapters.rues import RuesAdapter
 from app.sources.adapters.secop1 import Secop1Adapter
 from app.sources.adapters.secop2 import Secop2Adapter
+from app.sources.adapters.secop2_multas import Secop2MultasAdapter
+from app.sources.adapters.sic import SicAdapter
 from app.sources.adapters.simulated import build_simulated_adapters
 from app.sources.base import FuenteAdapter, ResultadoFuente
 
@@ -127,7 +130,7 @@ def _write_to_cache(adapter: FuenteAdapter, nit: str, result: ResultadoFuente) -
 
 
 def get_default_adapters() -> list[FuenteAdapter]:
-    """Devuelve los 5 adaptadores activos segun `SOURCES_MODE` (`live` | `simulated`)."""
+    """Devuelve los adaptadores activos segun `SOURCES_MODE` (`live` | `simulated`)."""
     mode = get_settings().sources_mode.strip().lower()
     if mode == "simulated":
         return list(build_simulated_adapters())
@@ -136,6 +139,9 @@ def get_default_adapters() -> list[FuenteAdapter]:
         Secop2Adapter(),
         ContraloriaAdapter(),
         Secop1Adapter(),
+        Secop2MultasAdapter(),
+        SicAdapter(),
+        ProcuraduriaSiriAdapter(),
         OfacSdnAdapter(),
     ]
 
@@ -145,6 +151,7 @@ async def _fetch_single_adapter(
     nit: str,
     *,
     company_name: str | None,
+    entity_context: dict[str, Any] | None,
     now: datetime,
     use_cache: bool,
 ) -> ResultadoFuente:
@@ -160,7 +167,14 @@ async def _fetch_single_adapter(
             )
 
     try:
-        result = await adapter.fetch(nit, company_name=company_name)
+        if getattr(adapter, "accepts_entity_context", False):
+            result = await adapter.fetch(
+                nit,
+                company_name=company_name,
+                entity_context=entity_context,
+            )
+        else:
+            result = await adapter.fetch(nit, company_name=company_name)
     except Exception as exc:
         logger.warning(
             "Error en adaptador '%s' para consulta OSINT: %s",
@@ -233,6 +247,26 @@ def _merge_entity_info(nit: str, results: list[ResultadoFuente]) -> dict[str, An
     }
 
 
+def _extract_legal_rep_context(results: list[ResultadoFuente]) -> dict[str, Any]:
+    for res in results:
+        if res.codigo == "rues" and isinstance(res.entidad, dict):
+            doc_type = res.entidad.get("_legal_rep_doc_type")
+            doc_number = res.entidad.get("_legal_rep_doc_number")
+            if doc_type or doc_number:
+                return {"doc_type": doc_type, "doc_number": doc_number}
+    return {}
+
+
+def _public_source_dict(res: ResultadoFuente) -> dict[str, Any]:
+    """Serializa ResultadoFuente excluyendo campos internos prefijados con '_' (Ley 1581)."""
+    data = res.to_dict()
+    if isinstance(data.get("entidad"), dict):
+        data["entidad"] = {
+            k: v for k, v in data["entidad"].items() if not str(k).startswith("_")
+        }
+    return data
+
+
 async def query_all_sources(
     nit: str,
     *,
@@ -276,6 +310,7 @@ async def query_all_sources(
                     adapter,
                     nit,
                     company_name=None,
+                    entity_context=None,
                     now=effective_now,
                     use_cache=use_cache,
                 )
@@ -289,12 +324,14 @@ async def query_all_sources(
             else:
                 results_by_index[idx] = outcome
 
-    preliminary_entity = _merge_entity_info(nit, list(results_by_index.values()))
+    phase1_results = list(results_by_index.values())
+    preliminary_entity = _merge_entity_info(nit, phase1_results)
     resolved_company_name = (
         preliminary_entity["legal_name"] if preliminary_entity.get("resolved") else None
     )
+    legal_rep_context = _extract_legal_rep_context(phase1_results)
 
-    # Fase 2: Sanciones y listas internacionales en paralelo (con razon social para homonimos)
+    # Fase 2: Sanciones y listas internacionales en paralelo (con razon social y contexto RL)
     if indexed_phase2:
         phase2_raw = await asyncio.gather(
             *(
@@ -302,6 +339,7 @@ async def query_all_sources(
                     adapter,
                     nit,
                     company_name=resolved_company_name,
+                    entity_context=legal_rep_context,
                     now=effective_now,
                     use_cache=use_cache,
                 )
@@ -321,6 +359,6 @@ async def query_all_sources(
     return {
         "nit": nit,
         "entity": entity_info,
-        "sources": [res.to_dict() for res in ordered_results],
+        "sources": [_public_source_dict(res) for res in ordered_results],
         "queried_at": now_iso,
     }

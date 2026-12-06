@@ -14,6 +14,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from app.core.config import get_settings
+from app.core.validators import calculate_check_digit
 from app.sources.base import AlertaFuente, FuenteAdapter, ResultadoFuente
 from app.sources.gateway import (
     CircuitOpenError,
@@ -25,12 +26,22 @@ from app.sources.gateway import (
 _NON_DIGITS_RE = re.compile(r"\D+")
 
 
-def _extract_nit_base(nit: str) -> str:
-    raw_base = nit.split("-", 1)[0].strip()
-    digits = _NON_DIGITS_RE.sub("", raw_base)
+def _extract_nit_variants(nit: str) -> list[str]:
+    parts = nit.split("-", 1)
+    digits = _NON_DIGITS_RE.sub("", parts[0].strip())
     if not digits.isascii() or not digits.isdigit() or not (6 <= len(digits) <= 10):
         raise ValueError("NIT invalido para consulta en SECOP II.")
-    return digits
+    variants = [digits]
+    dv = _NON_DIGITS_RE.sub("", parts[1].strip()) if len(parts) == 2 else ""
+    if len(dv) == 1 and dv.isascii() and dv.isdigit():
+        full = f"{digits}{dv}"
+        if full not in variants:
+            variants.append(full)
+    elif len(digits) <= 9:
+        full = f"{digits}{calculate_check_digit(digits)}"
+        if full not in variants:
+            variants.append(full)
+    return variants
 
 
 def _clean_text(value: Any, max_len: int = 240) -> str:
@@ -94,7 +105,7 @@ class Secop2Adapter(FuenteAdapter):
         now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         try:
-            nit_base = _extract_nit_base(nit)
+            nit_variants = _extract_nit_variants(nit)
         except ValueError as exc:
             return ResultadoFuente(
                 fuente=self.nombre,
@@ -108,66 +119,75 @@ class Secop2Adapter(FuenteAdapter):
                 detalle_estado=str(exc),
             )
 
-        params = {"nit": nit_base, "$limit": "10"}
-        query_url = f"{self.url_base}?{urlencode(params)}"
+        nit_base = nit_variants[0]
+        query_url = f"{self.url_base}?{urlencode({'nit': nit_base, '$limit': '10'})}"
+        records: list[dict[str, Any]] = []
 
-        try:
-            payload = await secure_get_json(
-                self.url_base,
-                source_name=self.codigo,
-                params=params,
-            )
-        except CircuitOpenError:
-            return ResultadoFuente(
-                fuente=self.nombre,
-                codigo=self.codigo,
-                estado="no_disponible",
-                alertas=[],
-                consultado_en=now_iso,
-                url_fuente=query_url,
-                ttl_segundos=self.ttl_segundos,
-                max_stale_segundos=self.max_stale_segundos,
-                detalle_estado="Circuit breaker abierto temporalmente para SECOP II.",
-            )
-        except (SSRFBlockedError, GatewayResponseError) as exc:
-            return ResultadoFuente(
-                fuente=self.nombre,
-                codigo=self.codigo,
-                estado="no_disponible",
-                alertas=[],
-                consultado_en=now_iso,
-                url_fuente=query_url,
-                ttl_segundos=self.ttl_segundos,
-                max_stale_segundos=self.max_stale_segundos,
-                detalle_estado=f"No fue posible consultar SECOP II: {exc.__class__.__name__}.",
-            )
-        except Exception as exc:
-            return ResultadoFuente(
-                fuente=self.nombre,
-                codigo=self.codigo,
-                estado="no_disponible",
-                alertas=[],
-                consultado_en=now_iso,
-                url_fuente=query_url,
-                ttl_segundos=self.ttl_segundos,
-                max_stale_segundos=self.max_stale_segundos,
-                detalle_estado=f"Error inesperado consultando SECOP II ({exc.__class__.__name__}).",
-            )
+        for candidate in nit_variants:
+            params = {"nit": candidate, "$limit": "10"}
+            candidate_url = f"{self.url_base}?{urlencode(params)}"
+            try:
+                payload = await secure_get_json(
+                    self.url_base,
+                    source_name=self.codigo,
+                    params=params,
+                )
+            except CircuitOpenError:
+                return ResultadoFuente(
+                    fuente=self.nombre,
+                    codigo=self.codigo,
+                    estado="no_disponible",
+                    alertas=[],
+                    consultado_en=now_iso,
+                    url_fuente=candidate_url,
+                    ttl_segundos=self.ttl_segundos,
+                    max_stale_segundos=self.max_stale_segundos,
+                    detalle_estado="Circuit breaker abierto temporalmente para SECOP II.",
+                )
+            except (SSRFBlockedError, GatewayResponseError) as exc:
+                return ResultadoFuente(
+                    fuente=self.nombre,
+                    codigo=self.codigo,
+                    estado="no_disponible",
+                    alertas=[],
+                    consultado_en=now_iso,
+                    url_fuente=candidate_url,
+                    ttl_segundos=self.ttl_segundos,
+                    max_stale_segundos=self.max_stale_segundos,
+                    detalle_estado=f"No fue posible consultar SECOP II: {exc.__class__.__name__}.",
+                )
+            except Exception as exc:
+                return ResultadoFuente(
+                    fuente=self.nombre,
+                    codigo=self.codigo,
+                    estado="no_disponible",
+                    alertas=[],
+                    consultado_en=now_iso,
+                    url_fuente=candidate_url,
+                    ttl_segundos=self.ttl_segundos,
+                    max_stale_segundos=self.max_stale_segundos,
+                    detalle_estado=f"Error inesperado consultando SECOP II ({exc.__class__.__name__}).",
+                )
 
-        if not isinstance(payload, list):
-            return ResultadoFuente(
-                fuente=self.nombre,
-                codigo=self.codigo,
-                estado="no_disponible",
-                alertas=[],
-                consultado_en=now_iso,
-                url_fuente=query_url,
-                ttl_segundos=self.ttl_segundos,
-                max_stale_segundos=self.max_stale_segundos,
-                detalle_estado="Formato inesperado en respuesta JSON de SECOP II.",
-            )
+            if not isinstance(payload, list):
+                return ResultadoFuente(
+                    fuente=self.nombre,
+                    codigo=self.codigo,
+                    estado="no_disponible",
+                    alertas=[],
+                    consultado_en=now_iso,
+                    url_fuente=candidate_url,
+                    ttl_segundos=self.ttl_segundos,
+                    max_stale_segundos=self.max_stale_segundos,
+                    detalle_estado="Formato inesperado en respuesta JSON de SECOP II.",
+                )
 
-        records = [r for r in payload if isinstance(r, dict)]
+            candidate_records = [r for r in payload if isinstance(r, dict)]
+            if candidate_records:
+                records = candidate_records
+                query_url = candidate_url
+                break
+
         if not records:
             return ResultadoFuente(
                 fuente=self.nombre,
@@ -182,6 +202,8 @@ class Secop2Adapter(FuenteAdapter):
                 detalle_estado="Sin registro de proveedor estatal en SECOP II (datos.gov.co).",
             )
 
+        # Priorizar registro activo si existen multiples registros para el mismo NIT
+        records.sort(key=lambda r: 1 if _parse_active_flag(r.get("esta_activa")) is True else 0, reverse=True)
         primary = records[0]
         codigo_prov = _clean_text(primary.get("codigo"), 64)
         nombre_prov = _clean_text(primary.get("nombre"), 200)

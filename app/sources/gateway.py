@@ -47,6 +47,9 @@ ALLOWED_SOURCE_HOSTS: dict[str, set[str]] = {
     "contraloria": {"www.datos.gov.co"},
     "secop1": {"www.datos.gov.co"},
     "secop2": {"www.datos.gov.co"},
+    "secop2_multas": {"www.datos.gov.co"},
+    "sic": {"www.datos.gov.co"},
+    "procuraduria_siri": {"www.datos.gov.co"},
     "ofac_sdn": {
         "sanctionslistservice.ofac.treas.gov",
         "wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com",
