@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+
+{% block title %}Iniciar Sesión{% endblock %}
+
+{% block content %}
+<div class="auth-shell">
+  <section class="card">
+    <div class="auth-card-head">
+      <h1>Iniciar sesión en VeriNIT</h1>
+      <p class="page-subtitle">Accede a tu panel privado de consultas de antecedentes empresariales.</p>
+    </div>
+
+    <div class="auth-card-body">
+      <form method="post" action="/login" class="form-stack" autocomplete="on">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <div class="form-group">
+          <label for="email" class="form-label">Correo electrónico corporativo</label>
+          <input
+            type="email"
+            id="email"
+            name="email"
+            class="form-control"
+            value="{{ email_value or '' }}"
+            placeholder="nombre@empresa.com"
+            autocomplete="email"
+            required
+          >
+        </div>
+
+        <div class="form-group">
+          <div class="form-label">
+            <label for="password">Contraseña</label>
+            <a href="/forgot-password" class="form-label-link">¿Olvidaste tu contraseña?</a>
+          </div>
+          <input
+            type="password"
+            id="password"
+            name="password"
+            class="form-control"
+            placeholder="Ingresa tu contraseña"
+            autocomplete="current-password"
+            required
+          >
+        </div>
+
+        {% if require_captcha and captcha_id %}
+          <div class="captcha-box">
+            <div class="captcha-header">
+              <span class="captcha-title">
+                <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+                Verificación de seguridad (CAPTCHA)
+              </span>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-captcha">Recargar</button>
+            </div>
+            <div class="captcha-visual-row">
+              <img src="/captcha/{{ captcha_id }}.svg" alt="Código Captcha" class="captcha-img" data-captcha-img>
+              <input type="hidden" name="captcha_id" value="{{ captcha_id }}" data-captcha-id>
+              <div class="captcha-input-wrap">
+                <label for="login-captcha-answer" class="sr-only">Código de verificación</label>
+                <input
+                  type="text"
+                  id="login-captcha-answer"
+                  name="captcha_answer"
+                  class="form-control form-control-mono"
+                  placeholder="Escribe el código"
+                  autocomplete="off"
+                  required
+                >
+              </div>
+            </div>
+          </div>
+        {% endif %}
+
+        <button type="submit" class="btn btn-primary btn-block btn-lg">Iniciar Sesión</button>
+      </form>
+
+      <div class="auth-divider">o continúa con identidad federada</div>
+
+      <a href="/auth/oauth/login" class="btn btn-oauth">
+        <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        Continuar con OAuth 2.0 + PKCE ({{ oauth_provider }})
+      </a>
+
+      <div class="auth-footer-links">
+        <span>¿Aún no tienes cuenta?</span>
+        <a href="/register"><strong>Crear cuenta</strong></a>
+      </div>
+    </div>
+  </section>
+
+  <details class="demo-accounts-box">
+    <summary class="demo-accounts-summary">
+      <span>Cuentas demo para presentación</span>
+      <span class="badge badge-neutral">Entorno local</span>
+    </summary>
+    <div class="demo-accounts-body">
+      <p class="form-help">
+        Haz clic en un correo para completarlo en el formulario. Las credenciales iniciales se configuran mediante el script de inicialización del proyecto.
+      </p>
+      <div class="demo-account-row">
+        <div class="demo-account-meta">
+          <span class="demo-account-email">admin@verinit.local</span>
+          <span class="demo-account-role">Administrador · Acceso a panel de auditoría SHA-256</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" data-fill-email="admin@verinit.local">Usar</button>
+      </div>
+      <div class="demo-account-row">
+        <div class="demo-account-meta">
+          <span class="demo-account-email">analista1@verinit.local</span>
+          <span class="demo-account-role">Analista de cumplimiento · Informes privados (A01)</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" data-fill-email="analista1@verinit.local">Usar</button>
+      </div>
+      <div class="demo-account-row">
+        <div class="demo-account-meta">
+          <span class="demo-account-email">analista2@verinit.local</span>
+          <span class="demo-account-role">Analista de cumplimiento · Aislamiento entre usuarios</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" data-fill-email="analista2@verinit.local">Usar</button>
+      </div>
+    </div>
+  </details>
+</div>
+{% endblock %}

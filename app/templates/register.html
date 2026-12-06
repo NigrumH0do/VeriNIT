@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+
+{% block title %}Crear Cuenta{% endblock %}
+
+{% block content %}
+<div class="auth-shell">
+  <section class="card">
+    <div class="auth-card-head">
+      <h1>Crear cuenta en VeriNIT</h1>
+      <p class="page-subtitle">Regístrate para consultar antecedentes de empresas colombianas y emitir informes firmados.</p>
+    </div>
+
+    <div class="auth-card-body">
+      <form method="post" action="/register" class="form-stack" autocomplete="on">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <div class="form-group">
+          <label for="full_name" class="form-label">Nombre completo</label>
+          <input
+            type="text"
+            id="full_name"
+            name="full_name"
+            class="form-control"
+            value="{{ full_name_value or '' }}"
+            placeholder="Ej: Laura Catalina Gómez"
+            minlength="2"
+            maxlength="120"
+            autocomplete="name"
+            required
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="register-email" class="form-label">Correo electrónico</label>
+          <input
+            type="email"
+            id="register-email"
+            name="email"
+            class="form-control"
+            value="{{ email_value or '' }}"
+            placeholder="laura.gomez@empresa.com.co"
+            autocomplete="email"
+            required
+          >
+        </div>
+
+        <div class="form-group">
+          <label for="register-password" class="form-label">Contraseña segura</label>
+          <input
+            type="password"
+            id="register-password"
+            name="password"
+            class="form-control"
+            placeholder="Mínimo 10 caracteres"
+            minlength="10"
+            maxlength="128"
+            autocomplete="new-password"
+            data-password-strength
+            required
+          >
+          <span class="form-help">Almacenada con hash Argon2id resistente a ataques de fuerza bruta.</span>
+          <div class="policy-grid" aria-label="Requisitos de contraseña">
+            <span class="policy-pill" data-policy="len">10+ caracteres</span>
+            <span class="policy-pill" data-policy="upper">Mayúscula</span>
+            <span class="policy-pill" data-policy="lower">Minúscula</span>
+            <span class="policy-pill" data-policy="digit">Número</span>
+            <span class="policy-pill" data-policy="symbol">Símbolo</span>
+          </div>
+        </div>
+
+        <div class="captcha-box">
+          <div class="captcha-header">
+            <span class="captcha-title">
+              <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              Verificación humana obligatoria (CAPTCHA)
+            </span>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-captcha">Recargar</button>
+          </div>
+          <div class="captcha-visual-row">
+            <img src="/captcha/{{ captcha_id }}.svg" alt="Código Captcha" class="captcha-img" data-captcha-img>
+            <input type="hidden" name="captcha_id" value="{{ captcha_id }}" data-captcha-id>
+            <div class="captcha-input-wrap">
+              <label for="register-captcha-answer" class="sr-only">Código de verificación</label>
+              <input
+                type="text"
+                id="register-captcha-answer"
+                name="captcha_answer"
+                class="form-control form-control-mono"
+                placeholder="Escribe el código"
+                autocomplete="off"
+                required
+              >
+            </div>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block btn-lg">Crear Cuenta</button>
+      </form>
+
+      <div class="auth-footer-links">
+        <span>¿Ya tienes una cuenta activa?</span>
+        <a href="/login"><strong>Iniciar sesión</strong></a>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

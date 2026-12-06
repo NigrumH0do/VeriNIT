@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="VeriNIT — Plataforma segura de verificación de antecedentes empresariales por NIT en Colombia con firma digital Ed25519 y auditoría encadenada SHA-256.">
+  <title>{% block title %}VeriNIT{% endblock %} — Antecedentes Empresariales</title>
+  <link rel="stylesheet" href="/static/css/styles.css">
+  <script src="/static/js/app.js" defer></script>
+</head>
+<body{% block body_attrs %}{% endblock %}>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="{{ '/dashboard' if current_user else '/login' }}">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">VeriNIT</span>
+          <span class="brand-sub">Antecedentes Empresariales</span>
+        </span>
+      </a>
+
+      <button type="button" class="nav-toggle" data-action="toggle-nav" aria-controls="site-nav-panel" aria-expanded="false" aria-label="Abrir menú de navegación">
+        <svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+
+      <div id="site-nav-panel" class="nav-panel">
+        <nav class="nav-links" aria-label="Navegación principal">
+          {% if current_user %}
+            <a href="/dashboard" class="nav-link{% if active_nav == 'dashboard' %} is-active{% endif %}">Panel</a>
+            <a href="/verify" class="nav-link{% if active_nav == 'verify' %} is-active{% endif %}">Verificar Informe</a>
+            <a href="/profile" class="nav-link{% if active_nav == 'profile' %} is-active{% endif %}">Perfil y 2FA</a>
+            {% if current_user.role == 'admin' %}
+              <a href="/admin/audit" class="nav-link{% if active_nav in ('audit', 'admin_audit') %} is-active{% endif %}">Auditoría</a>
+            {% endif %}
+            {% if demo_outbox_enabled %}
+              <a href="/demo/outbox" class="nav-link{% if active_nav in ('demo_outbox', 'outbox') %} is-active{% endif %}">Bandeja Demo</a>
+            {% endif %}
+          {% else %}
+            <a href="/login" class="nav-link{% if active_nav == 'login' %} is-active{% endif %}">Iniciar Sesión</a>
+            <a href="/register" class="nav-link{% if active_nav == 'register' %} is-active{% endif %}">Crear Cuenta</a>
+            <a href="/verify" class="nav-link{% if active_nav == 'verify' %} is-active{% endif %}">Verificar Informe</a>
+            {% if demo_outbox_enabled %}
+              <a href="/demo/outbox" class="nav-link{% if active_nav in ('demo_outbox', 'outbox') %} is-active{% endif %}">Bandeja Demo</a>
+            {% endif %}
+          {% endif %}
+        </nav>
+
+        {% if current_user %}
+          <div class="nav-actions">
+            <div class="user-pill" title="{{ current_user.email }}">
+              <span class="user-avatar" aria-hidden="true">{{ current_user.full_name[:1] if current_user.full_name else 'U' }}</span>
+              <span class="user-name">{{ current_user.full_name }}</span>
+              <span class="role-chip{% if current_user.role == 'admin' %} role-chip-admin{% endif %}">
+                {{ 'Admin' if current_user.role == 'admin' else 'Analista' }}
+              </span>
+            </div>
+            <form method="post" action="/logout" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button type="submit" class="btn btn-secondary btn-sm">Salir</button>
+            </form>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </header>
+
+  <main class="page-main">
+    {% if flash_error or flash_success %}
+      <div class="flash-stack" role="status" aria-live="polite">
+        {% if flash_error %}
+          <div class="alert alert-error" role="alert">
+            <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+            <div class="alert-body">{{ flash_error }}</div>
+          </div>
+        {% endif %}
+        {% if flash_success %}
+          <div class="alert alert-success">
+            <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+              <polyline points="22 4 12 14.01 9 11.01"></polyline>
+            </svg>
+            <div class="alert-body">{{ flash_success }}</div>
+          </div>
+        {% endif %}
+      </div>
+    {% endif %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong>VeriNIT</strong> · Plataforma de Consulta y Certificación de Antecedentes Empresariales (Colombia)
+      </div>
+      <div class="footer-badges" aria-label="Controles de seguridad activos">
+        <span class="security-tag">TLS 1.2/1.3</span>
+        <span class="security-tag">Argon2id</span>
+        <span class="security-tag">Ed25519</span>
+        <span class="security-tag">SHA-256 Audit Chain</span>
+        <span class="security-tag">CSP estricta</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

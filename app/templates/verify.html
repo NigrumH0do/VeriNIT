@@ -1,0 +1,159 @@
+{% extends "base.html" %}
+
+{% block title %}Verificar Informe Firmado{% endblock %}
+
+{% block content %}
+<div class="section-stack">
+  <div class="page-header">
+    <div class="page-header-text">
+      <span class="page-eyebrow">Integridad y No Repudio (RNF-10)</span>
+      <h1>Validador Criptográfico de Informes VeriNIT</h1>
+      <p class="page-subtitle">Comprueba la integridad SHA-256 y la firma digital Ed25519 de cualquier informe JSON descargado desde VeriNIT.</p>
+    </div>
+    {% if current_user %}
+      <div class="page-header-actions">
+        <a href="/dashboard" class="btn btn-secondary">Volver al Panel</a>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Active Public Key Fingerprint Banner -->
+  <section class="card">
+    <div class="card-body card-body-compact">
+      <div class="crypto-field">
+        <span class="crypto-label">Clave Pública Ed25519 Activa del Emisor (Fingerprint SHA-256)</span>
+        <span class="crypto-value">{{ public_key_fingerprint }}</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Verification Result Verdict -->
+  {% if result is not none %}
+    <section class="verdict-banner {{ 'verdict-valid' if result.valid else 'verdict-invalid' }}" role="status" aria-live="polite">
+      <div class="verdict-head">
+        {% if result.valid %}
+          <svg class="icon icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+          <div>
+            <div class="verdict-title">INFORME AUTÉNTICO E ÍNTEGRO</div>
+            <p class="verdict-reason">{{ result.reason or 'El resumen SHA-256 y la firma digital Ed25519 coinciden exactamente con el informe emitido por VeriNIT.' }}</p>
+          </div>
+        {% else %}
+          <svg class="icon icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="15" y1="9" x2="9" y2="15"></line>
+            <line x1="9" y1="9" x2="15" y2="15"></line>
+          </svg>
+          <div>
+            <div class="verdict-title">INFORME ALTERADO O FIRMA INVÁLIDA</div>
+            <p class="verdict-reason">{{ result.reason or 'Se detectó una alteración en el contenido del informe o la firma criptográfica Ed25519 no corresponde al emisor.' }}</p>
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="verdict-checks">
+        <div class="verdict-check-box">
+          <span class="crypto-label">Integridad SHA-256</span>
+          {% if result.sha256_valid %}
+            <span class="badge badge-success"><span class="badge-dot" aria-hidden="true"></span>Válida · Sin alteraciones</span>
+          {% else %}
+            <span class="badge badge-failure"><span class="badge-dot" aria-hidden="true"></span>Inválida · Hash alterado</span>
+          {% endif %}
+        </div>
+
+        <div class="verdict-check-box">
+          <span class="crypto-label">Autenticidad Firma Ed25519</span>
+          {% if result.signature_valid %}
+            <span class="badge badge-success"><span class="badge-dot" aria-hidden="true"></span>Válida · Emisor verificado</span>
+          {% else %}
+            <span class="badge badge-failure"><span class="badge-dot" aria-hidden="true"></span>Inválida · Firma rechazada</span>
+          {% endif %}
+        </div>
+      </div>
+
+      {% if result.expected_sha256 or result.computed_sha256 %}
+        <div class="verdict-digests">
+          <div>
+            <span class="crypto-label">SHA-256 declarado en el sobre</span>
+            <span class="crypto-value">{{ result.expected_sha256 or 'No presente' }}</span>
+          </div>
+          <div>
+            <span class="crypto-label">SHA-256 recalculado del payload</span>
+            <span class="crypto-value">{{ result.computed_sha256 or 'No calculable' }}</span>
+          </div>
+          {% if result.public_key_fingerprint %}
+            <div>
+              <span class="crypto-label">Fingerprint de clave pública verificado</span>
+              <span class="crypto-value">{{ result.public_key_fingerprint }}</span>
+            </div>
+          {% endif %}
+        </div>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <!-- Upload / Paste Verification Form -->
+  <section class="card">
+    <div class="card-header">
+      <div class="card-header-title">
+        <h2>Cargar o Pegar Sobre JSON Firmado</h2>
+      </div>
+      <span class="badge badge-neutral">Verificación Ed25519 + SHA-256</span>
+    </div>
+
+    <div class="card-body">
+      <form method="post" action="/verify" enctype="multipart/form-data" class="form-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <div class="form-group">
+          <label for="verify-file-input" class="form-label">Opción 1: Subir archivo de informe (.json)</label>
+          <div class="file-input-box">
+            <input
+              type="file"
+              id="verify-file-input"
+              name="report_file"
+              accept=".json,application/json"
+              class="file-input-control"
+            >
+            <span class="form-help">Selecciona el archivo JSON descargado desde «Descargar JSON Firmado».</span>
+          </div>
+        </div>
+
+        <div class="auth-divider">o pega el contenido JSON</div>
+
+        <div class="form-group">
+          <label for="verify-json-input" class="form-label">Opción 2: Pegar sobre JSON firmado</label>
+          <textarea
+            id="verify-json-input"
+            name="report_json"
+            class="form-textarea form-textarea-mono"
+            placeholder='{"payload": { ... }, "integrity": { "algorithm": "Ed25519", "sha256": "...", "signature": "..." } }'
+          >{{ raw_json or '' }}</textarea>
+          <span class="verify-feedback" data-tamper-feedback aria-live="polite"></span>
+        </div>
+
+        <div class="verify-actions-row">
+          <button type="button" class="btn btn-warning-soft" data-action="tamper-demo">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+              <line x1="12" y1="9" x2="12" y2="13"></line>
+              <line x1="12" y1="17" x2="12.01" y2="17"></line>
+            </svg>
+            Simular alteración (Demo)
+          </button>
+
+          <button type="submit" class="btn btn-primary btn-lg">
+            <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <path d="M9 12l2 2 4-4"></path>
+            </svg>
+            Verificar Autenticidad e Integridad
+          </button>
+        </div>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

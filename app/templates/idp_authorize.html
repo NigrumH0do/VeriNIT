@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}Autorización OAuth 2.0 + PKCE{% endblock %}
+
+{% block content %}
+<div class="auth-shell auth-shell-wide">
+  <section class="card">
+    <div class="idp-banner">
+      <div>
+        <h1>Proveedor de Identidad Local (IdP)</h1>
+        <p>Solicitud de autorización federada mediante Authorization Code Flow con PKCE.</p>
+      </div>
+      <span class="idp-protocol-tag">OAuth 2.0 · PKCE {{ code_challenge_method or 'S256' }}</span>
+    </div>
+
+    <div class="auth-card-body">
+      <div class="pkce-params" aria-label="Parámetros criptográficos OAuth 2.0 y PKCE">
+        <div>
+          <span class="pkce-key">Client ID</span>
+          <span class="pkce-val">{{ client_id }}</span>
+        </div>
+        <div>
+          <span class="pkce-key">Alcance (Scope)</span>
+          <span class="pkce-val">{{ scope }}</span>
+        </div>
+        <div>
+          <span class="pkce-key">Método PKCE</span>
+          <span class="pkce-val">{{ code_challenge_method }}</span>
+        </div>
+        <div>
+          <span class="pkce-key">State (Anti-CSRF)</span>
+          <span class="pkce-val">{{ state[:24] }}{% if state|length > 24 %}…{% endif %}</span>
+        </div>
+        <div class="pkce-param-full">
+          <span class="pkce-key">Code Challenge (SHA-256 Base64URL)</span>
+          <span class="pkce-val">{{ code_challenge }}</span>
+        </div>
+        <div class="pkce-param-full">
+          <span class="pkce-key">Redirect URI verificada</span>
+          <span class="pkce-val">{{ redirect_uri }}</span>
+        </div>
+      </div>
+
+      <form method="post" action="/idp/authorize" class="form-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="client_id" value="{{ client_id }}">
+        <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}">
+        <input type="hidden" name="state" value="{{ state }}">
+        <input type="hidden" name="code_challenge" value="{{ code_challenge }}">
+        <input type="hidden" name="code_challenge_method" value="{{ code_challenge_method }}">
+        <input type="hidden" name="scope" value="{{ scope }}">
+
+        <div class="form-group">
+          <span class="form-label">Selecciona la cuenta corporativa a autenticar</span>
+          <div class="account-picker" role="radiogroup" aria-label="Cuentas disponibles en el IdP local">
+            {% for acc in demo_accounts %}
+              <label class="account-option">
+                <input
+                  type="radio"
+                  name="account_email"
+                  value="{{ acc.email }}"
+                  {% if loop.first %}checked{% endif %}
+                  required
+                >
+                <span class="account-option-info">
+                  <span class="account-option-name">{{ acc.name }}</span>
+                  <span class="account-option-email">{{ acc.email }}</span>
+                </span>
+                <span class="badge badge-neutral">{{ acc.role_label }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="consent-actions">
+          <button type="submit" name="decision" value="deny" class="btn btn-secondary btn-lg">Denegar</button>
+          <button type="submit" name="decision" value="approve" class="btn btn-primary btn-lg">Autorizar acceso</button>
+        </div>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

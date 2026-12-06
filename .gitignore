@@ -1,0 +1,19 @@
+# Secrets and local environment (never commit private keys or .env)
+.env
+secrets/
+*.pem
+*.key
+*.crt
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Reports / transient outputs
+reports/security_report.md
+lab/evidence_*.txt
+.DS_Store

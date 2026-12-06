@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+
+{% block title %}Auditoría Inmutable{% endblock %}
+
+{% block content %}
+<div class="section-stack">
+  <div class="page-header">
+    <div class="page-header-text">
+      <span class="page-eyebrow">Administración · Trazabilidad (RNF-02)</span>
+      <h1>Bitácora de Auditoría Encadenada SHA-256</h1>
+      <p class="page-subtitle">Registro append-only protegido por trigger de inmutabilidad en PostgreSQL y encadenamiento criptográfico de hashes.</p>
+    </div>
+    <div class="page-header-actions">
+      <form method="post" action="/admin/audit/verify" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-primary btn-lg">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+          Verificar Integridad de Cadena SHA-256
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Hash Chain Integrity Result -->
+  {% if chain_result is not none %}
+    <section class="verdict-banner {{ 'verdict-valid' if chain_result.valid else 'verdict-invalid' }}" role="status" aria-live="polite">
+      <div class="verdict-head">
+        {% if chain_result.valid %}
+          <svg class="icon icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+            <polyline points="22 4 12 14.01 9 11.01"></polyline>
+          </svg>
+          <div>
+            <div class="verdict-title">Cadena íntegra: {{ chain_result.total_records }} registros verificados</div>
+            <p class="verdict-reason">{{ chain_result.message or 'Todos los enlaces prev_hash -> entry_hash coinciden sin alteraciones ni saltos.' }}</p>
+          </div>
+        {% else %}
+          <svg class="icon icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="15" y1="9" x2="9" y2="15"></line>
+            <line x1="9" y1="9" x2="15" y2="15"></line>
+          </svg>
+          <div>
+            <div class="verdict-title">Ruptura detectada en ID #{{ chain_result.broken_at_id }}</div>
+            <p class="verdict-reason">{{ chain_result.message or 'Se detectó una inconsistencia en la cadena de hashes de auditoría.' }}</p>
+          </div>
+        {% endif %}
+      </div>
+
+      {% if chain_result.last_hash %}
+        <div class="verdict-digests">
+          <div>
+            <span class="crypto-label">Último Hash de Cadena (Tail Hash SHA-256)</span>
+            <span class="crypto-value">{{ chain_result.last_hash }}</span>
+          </div>
+        </div>
+      {% endif %}
+    </section>
+  {% endif %}
+
+  <!-- Filter Bar -->
+  <section class="card">
+    <div class="card-body card-body-compact">
+      <form method="get" action="/admin/audit" class="filter-bar">
+        <div class="form-group filter-field">
+          <label for="filter-action" class="form-label">Filtrar por acción</label>
+          <input
+            type="text"
+            id="filter-action"
+            name="action"
+            class="form-control form-control-mono"
+            value="{{ selected_action or '' }}"
+            placeholder="Ej: LOGIN, REPORT_QUERY, ACCESS_DENIED"
+          >
+        </div>
+
+        <div class="form-group filter-field">
+          <label for="filter-outcome" class="form-label">Resultado</label>
+          <select id="filter-outcome" name="outcome" class="form-select">
+            <option value="">Todos los resultados</option>
+            <option value="SUCCESS"{% if selected_outcome == 'SUCCESS' %} selected{% endif %}>SUCCESS</option>
+            <option value="FAILURE"{% if selected_outcome == 'FAILURE' %} selected{% endif %}>FAILURE</option>
+            <option value="DENIED"{% if selected_outcome == 'DENIED' %} selected{% endif %}>DENIED</option>
+          </select>
+        </div>
+
+        <div class="table-actions">
+          <button type="submit" class="btn btn-primary">Aplicar filtros</button>
+          {% if selected_action or selected_outcome %}
+            <a href="/admin/audit" class="btn btn-secondary">Limpiar</a>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Audit Logs Table -->
+  <section class="card">
+    <div class="card-header">
+      <div class="card-header-title">
+        <h2>Eventos de Seguridad Registrados</h2>
+        <span class="badge badge-neutral tabular">{{ logs|length }} eventos</span>
+      </div>
+      <span class="badge badge-info">Solo lectura · Rol Admin</span>
+    </div>
+
+    {% if logs %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>#ID</th>
+              <th>Timestamp UTC</th>
+              <th>Usuario</th>
+              <th>IP</th>
+              <th>Acción</th>
+              <th>Recurso</th>
+              <th>Resultado</th>
+              <th>Cadena SHA-256 (prev → entry)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in logs %}
+              {% set out = (log.outcome or 'SUCCESS')|upper %}
+              <tr>
+                <td class="mono tabular"><strong>#{{ log.id }}</strong></td>
+                <td class="mono tabular">
+                  {{ log.event_timestamp or (log.created_at.strftime('%Y-%m-%dT%H:%M:%SZ') if log.created_at and log.created_at.strftime is defined else log.created_at) }}
+                </td>
+                <td class="mono">{{ log.actor_email or 'anónimo' }}</td>
+                <td class="mono tabular">{{ log.ip_address }}</td>
+                <td><span class="hash-chip">{{ log.action }}</span></td>
+                <td class="mono">{{ log.resource or '—' }}</td>
+                <td>
+                  {% if out == 'SUCCESS' %}
+                    <span class="badge badge-success"><span class="badge-dot" aria-hidden="true"></span>SUCCESS</span>
+                  {% elif out == 'DENIED' %}
+                    <span class="badge badge-denied"><span class="badge-dot" aria-hidden="true"></span>DENIED</span>
+                  {% else %}
+                    <span class="badge badge-failure"><span class="badge-dot" aria-hidden="true"></span>FAILURE</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <div class="chain-cell">
+                    <span class="chain-prev" title="prev_hash: {{ log.prev_hash }}">prev: {{ log.prev_hash[:12] }}…</span>
+                    <span class="chain-curr" title="entry_hash: {{ log.entry_hash }}">→ {{ log.entry_hash[:12] }}…</span>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-state-title">No se encontraron eventos con los filtros aplicados</div>
+        <p>Prueba limpiar los filtros para visualizar la cadena completa de auditoría.</p>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

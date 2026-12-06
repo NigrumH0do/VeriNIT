@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+
+{% block title %}Perfil y 2FA{% endblock %}
+
+{% block content %}
+<div class="section-stack">
+  <div class="page-header">
+    <div class="page-header-text">
+      <span class="page-eyebrow">Seguridad de la Cuenta</span>
+      <h1>Perfil y Autenticación en Dos Pasos (2FA)</h1>
+      <p class="page-subtitle">Administra el segundo factor TOTP (RFC 6238) y revisa los controles criptográficos activos sobre tu cuenta.</p>
+    </div>
+    <div class="page-header-actions">
+      <a href="/dashboard" class="btn btn-secondary">Volver al Panel</a>
+    </div>
+  </div>
+
+  {% if backup_codes %}
+    <section class="backup-codes-banner" role="alert">
+      <div class="backup-codes-title">Guarda tus 6 códigos de respaldo ahora — solo se muestran una vez</div>
+      <p class="form-help">
+        Cada código es de un solo uso y te permitirá acceder si pierdes tu dispositivo autenticador. VeriNIT almacena únicamente sus hashes Argon2id/SHA-256 y no podrá volver a mostrarlos.
+      </p>
+      <div id="backup-codes-list" class="backup-codes-grid">
+        {% for code in backup_codes %}
+          <div class="backup-code-item">{{ code }}</div>
+        {% endfor %}
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" data-action="copy-backup-codes">Copiar los 6 códigos</button>
+    </section>
+  {% endif %}
+
+  <div class="profile-grid">
+    <!-- Account Details & Security Posture -->
+    <section class="card">
+      <div class="card-header">
+        <div class="card-header-title">
+          <h2>Información de la Cuenta</h2>
+        </div>
+        <span class="role-chip{% if current_user and current_user.role == 'admin' %} role-chip-admin{% endif %}">
+          {{ 'Administrador' if current_user and current_user.role == 'admin' else 'Analista' }}
+        </span>
+      </div>
+
+      <div class="card-body">
+        <div class="section-stack">
+          <div class="meta-item">
+            <span class="meta-label">Nombre Completo</span>
+            <span class="meta-value">{{ current_user.full_name if current_user else '' }}</span>
+          </div>
+
+          <div class="meta-item">
+            <span class="meta-label">Correo Electrónico</span>
+            <span class="meta-value mono">{{ current_user.email if current_user else '' }}</span>
+          </div>
+        </div>
+
+        <div class="posture-list" aria-label="Estado de controles de seguridad">
+          <div class="posture-item">
+            <span class="posture-name">Hash de contraseña</span>
+            <span class="badge badge-success">Argon2id</span>
+          </div>
+          <div class="posture-item">
+            <span class="posture-name">Cifrado de secreto TOTP en reposo</span>
+            <span class="badge badge-success">AES-256-GCM</span>
+          </div>
+          <div class="posture-item">
+            <span class="posture-name">Autenticación 2FA (TOTP)</span>
+            {% if totp_enabled %}
+              <span class="badge badge-success"><span class="badge-dot" aria-hidden="true"></span>Activa</span>
+            {% else %}
+              <span class="badge badge-alert"><span class="badge-dot" aria-hidden="true"></span>Inactiva</span>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2FA TOTP Management Card -->
+    <section class="card">
+      <div class="card-header">
+        <div class="card-header-title">
+          <svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <h2>Autenticación en Dos Pasos (TOTP)</h2>
+        </div>
+        {% if totp_enabled %}
+          <span class="badge badge-success">Protegida</span>
+        {% elif qr_data_uri %}
+          <span class="badge badge-info">Pendiente de confirmación</span>
+        {% else %}
+          <span class="badge badge-neutral">Sin configurar</span>
+        {% endif %}
+      </div>
+
+      <div class="card-body">
+        {% if not totp_enabled and not qr_data_uri %}
+          <p>
+            Protege tus consultas e informes con un segundo factor basado en tiempo (TOTP). Al activarlo, cualquier inicio de sesión pasará por un estado restringido <code class="mono">pending_2fa</code> hasta validar el código de 6 dígitos.
+          </p>
+          <p class="form-help">
+            Compatible con Google Authenticator, Authy, Aegis Authenticator, FreeOTP y 1Password. Al finalizar se generarán 6 códigos de respaldo de un solo uso.
+          </p>
+          <form method="post" action="/profile/2fa/start">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="btn btn-primary btn-lg">Configurar 2FA (TOTP)</button>
+          </form>
+
+        {% elif qr_data_uri %}
+          <div class="qr-setup-layout">
+            <div class="qr-frame">
+              <img src="{{ qr_data_uri }}" alt="Código QR TOTP" class="qr-img">
+              <span class="form-help">Escanea con tu app TOTP</span>
+            </div>
+
+            <div class="form-stack">
+              <div>
+                <h3>Paso 1: Vincula tu autenticador</h3>
+                <p class="form-help">Escanea el código QR o ingresa manualmente el secreto Base32 en tu aplicación autenticadora:</p>
+                {% if manual_secret %}
+                  <div class="secret-box">{{ manual_secret }}</div>
+                {% endif %}
+              </div>
+
+              <form method="post" action="/profile/2fa/confirm" class="form-stack">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <div class="form-group">
+                  <label for="confirm-totp-code" class="form-label">Paso 2: Código de verificación (6 dígitos)</label>
+                  <input
+                    type="text"
+                    id="confirm-totp-code"
+                    name="code"
+                    class="form-control form-control-mono"
+                    placeholder="123456"
+                    inputmode="numeric"
+                    minlength="6"
+                    maxlength="8"
+                    autocomplete="one-time-code"
+                    required
+                  >
+                </div>
+                <button type="submit" class="btn btn-primary">Confirmar y Activar 2FA</button>
+              </form>
+            </div>
+          </div>
+
+        {% else %}
+          <div class="alert alert-success">
+            <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+              <polyline points="22 4 12 14.01 9 11.01"></polyline>
+            </svg>
+            <div class="alert-body">
+              <div class="alert-title">2FA TOTP activo en tu cuenta</div>
+              Tienes <strong class="tabular">{{ remaining_backup_codes }}</strong> códigos de respaldo disponibles de un solo uso. El secreto TOTP permanece cifrado con AES-256-GCM y protegido contra reuso de ventanas (anti-replay).
+            </div>
+          </div>
+
+          <div class="danger-zone">
+            <h3>Desactivar 2FA</h3>
+            <p class="form-help">Por seguridad, para deshabilitar el segundo factor debes confirmar tu contraseña actual y un código TOTP vigente.</p>
+
+            <form method="post" action="/profile/2fa/disable" class="form-stack">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+              <div class="form-row">
+                <div class="form-group">
+                  <label for="disable-current-password" class="form-label">Contraseña actual</label>
+                  <input
+                    type="password"
+                    id="disable-current-password"
+                    name="current_password"
+                    class="form-control"
+                    autocomplete="current-password"
+                    required
+                  >
+                </div>
+
+                <div class="form-group">
+                  <label for="disable-totp-code" class="form-label">Código TOTP actual (6 dígitos)</label>
+                  <input
+                    type="text"
+                    id="disable-totp-code"
+                    name="code"
+                    class="form-control form-control-mono"
+                    placeholder="123456"
+                    inputmode="numeric"
+                    minlength="6"
+                    maxlength="16"
+                    autocomplete="one-time-code"
+                    required
+                  >
+                </div>
+              </div>
+
+              <div>
+                <button type="submit" class="btn btn-danger-soft">Desactivar 2FA</button>
+              </div>
+            </form>
+          </div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

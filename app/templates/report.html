@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+
+{% block title %}Informe {{ report.nit }}{% endblock %}
+
+{% block body_attrs %} data-print-mode="{{ 'true' if print_mode else 'false' }}"{% endblock %}
+
+{% block content %}
+{% set payload = report.payload_json if report.payload_json is mapping else {} %}
+{% set company = payload.get('company', {}) if payload.get('company') is mapping else {} %}
+{% set risk = payload.get('assessment') if payload.get('assessment') is mapping else (payload.get('risk_assessment') if payload.get('risk_assessment') is mapping else {}) %}
+{% set sources = payload.get('sources', []) if payload.get('sources') is iterable else [] %}
+{% set level_lower = (report.risk_level or 'LOW')|lower %}
+
+<!-- Print-only Official Header -->
+<div class="print-only-header">
+  <div>
+    <strong>VeriNIT — Certificado de Antecedentes Empresariales</strong><br>
+    <span class="mono">ID: {{ report.id }}</span>
+  </div>
+  <div class="mono tabular">
+    Emitido UTC: {{ report.created_at.strftime('%Y-%m-%d %H:%M:%S') if report.created_at and report.created_at.strftime is defined else report.created_at }}
+  </div>
+</div>
+
+<!-- Action Bar (Hidden when printing) -->
+<div class="report-toolbar no-print">
+  <a href="/dashboard" class="btn btn-secondary">
+    <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <line x1="19" y1="12" x2="5" y2="12"></line>
+      <polyline points="12 19 5 12 12 5"></polyline>
+    </svg>
+    Volver al Panel
+  </a>
+
+  <div class="report-toolbar-group">
+    <a href="/reports/{{ report.id }}/download" class="btn btn-primary">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+        <polyline points="7 10 12 15 17 10"></polyline>
+        <line x1="12" y1="15" x2="12" y2="3"></line>
+      </svg>
+      Descargar JSON Firmado
+    </a>
+    <button type="button" class="btn btn-secondary" data-action="print-report">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="6 9 6 2 18 2 18 9"></polyline>
+        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+        <rect x="6" y="14" width="12" height="8"></rect>
+      </svg>
+      Imprimir / Guardar PDF
+    </button>
+    <a href="/verify" class="btn btn-secondary">Verificar en Validador</a>
+  </div>
+</div>
+
+<div class="report-sheet">
+  <!-- Executive Summary Card -->
+  <section class="card">
+    <div class="card-body">
+      <div class="report-hero">
+        <div>
+          <span class="page-eyebrow">Informe Certificado de Antecedentes</span>
+          <h1 class="report-company-title">{{ company.get('legal_name') or report.company_name }}</h1>
+          <div class="report-meta-strip">
+            <span><strong>NIT:</strong> <span class="mono">{{ company.get('nit') or report.nit }}</span></span>
+            <span><strong>ID Informe:</strong> <span class="mono">{{ report.id }}</span></span>
+            <span>
+              <strong>Emitido:</strong>
+              <span class="mono tabular">
+                {{ report.created_at.strftime('%Y-%m-%d %H:%M:%S UTC') if report.created_at and report.created_at.strftime is defined else report.created_at }}
+              </span>
+            </span>
+          </div>
+        </div>
+
+        <div class="score-panel">
+          <div class="score-panel-top">
+            <div>
+              {% if level_lower == 'high' %}
+                <span class="badge badge-lg badge-risk-high">
+                  <span class="badge-dot" aria-hidden="true"></span>
+                  Riesgo Alto
+                </span>
+              {% elif level_lower == 'medium' %}
+                <span class="badge badge-lg badge-risk-medium">
+                  <span class="badge-dot" aria-hidden="true"></span>
+                  Riesgo Medio
+                </span>
+              {% else %}
+                <span class="badge badge-lg badge-risk-low">
+                  <span class="badge-dot" aria-hidden="true"></span>
+                  Riesgo Bajo
+                </span>
+              {% endif %}
+            </div>
+            <div class="tabular">
+              <span class="score-number">{{ report.risk_score }}</span>
+              <span class="score-denom">/ 100</span>
+            </div>
+          </div>
+
+          <progress
+            max="100"
+            value="{{ report.risk_score }}"
+            class="risk-progress risk-progress-{{ level_lower }}"
+            aria-label="Puntaje de riesgo {{ report.risk_score }} de 100"
+          >{{ report.risk_score }}%</progress>
+
+          <div class="score-scale tabular">
+            <span>0–29 · Bajo</span>
+            <span>30–64 · Medio</span>
+            <span>65–100 · Alto</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="meta-grid">
+        <div class="meta-item">
+          <span class="meta-label">NIT Verificado</span>
+          <span class="meta-value mono">{{ company.get('nit') or report.nit }}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Sector Económico</span>
+          <span class="meta-value">{{ company.get('sector') or 'No especificado' }}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Ciudad / Domicilio</span>
+          <span class="meta-value">{{ company.get('city') or 'Colombia' }}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Estado Mercantil (RUES)</span>
+          <span class="meta-value">{{ company.get('registration_status') or 'Activa' }}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Año de Constitución</span>
+          <span class="meta-value tabular">{{ company.get('founded_year') or 'N/D' }}</span>
+        </div>
+        <div class="meta-item">
+          <span class="meta-label">Fuentes Consultadas</span>
+          <span class="meta-value tabular">{{ sources|length }} fuentes oficiales simuladas</span>
+        </div>
+      </div>
+
+      {% if risk.get('summary') or risk.get('recommendation') %}
+        <div class="summary-callout">
+          {% if risk.get('summary') %}
+            <div class="summary-callout-title">Resumen Ejecutivo de Cumplimiento</div>
+            <p class="summary-callout-text">{{ risk.get('summary') }}</p>
+          {% endif %}
+          {% if risk.get('recommendation') %}
+            <div class="summary-callout-title">Recomendación de Debida Diligencia</div>
+            <p class="summary-callout-text">{{ risk.get('recommendation') }}</p>
+          {% endif %}
+        </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- 5 Evaluated Sources Card -->
+  <section class="card">
+    <div class="card-header">
+      <div class="card-header-title">
+        <h2>Detalle de las 5 Fuentes Evaluadas</h2>
+      </div>
+      <span class="badge badge-info tabular">{{ sources|length }} fuentes verificadas</span>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Fuente de Consulta</th>
+            <th>Estado</th>
+            <th>Hallazgos</th>
+            <th>Peso / Impacto</th>
+            <th>Detalle del Resultado</th>
+            <th>Referencia</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in sources %}
+            {% set st = (s.status or 'OK')|upper %}
+            <tr>
+              <td><strong>{{ s.source }}</strong></td>
+              <td>
+                {% if st == 'CRITICAL' %}
+                  <span class="badge badge-critical"><span class="badge-dot" aria-hidden="true"></span>CRITICAL</span>
+                {% elif st == 'ALERT' %}
+                  <span class="badge badge-alert"><span class="badge-dot" aria-hidden="true"></span>ALERT</span>
+                {% else %}
+                  <span class="badge badge-ok"><span class="badge-dot" aria-hidden="true"></span>OK</span>
+                {% endif %}
+              </td>
+              <td class="mono tabular">{{ s.findings_count }}</td>
+              <td class="mono tabular">{{ s.weight }}</td>
+              <td>{{ s.detail }}</td>
+              <td><span class="hash-chip">{{ s.reference_id }}</span></td>
+            </tr>
+          {% else %}
+            <tr>
+              <td colspan="6">No se registraron fuentes en este informe.</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Cryptographic Seal Card (RNF-10) -->
+  <section class="card">
+    <div class="card-header">
+      <div class="card-header-title">
+        <svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <path d="M9 12l2 2 4-4"></path>
+        </svg>
+        <h2>Sello de Integridad y Autenticidad Criptográfica (RNF-10)</h2>
+      </div>
+      <span class="badge badge-success">Firmado con Ed25519</span>
+    </div>
+
+    <div class="card-body">
+      <div class="crypto-grid">
+        <div class="crypto-field">
+          <span class="crypto-label">Esquema Criptográfico</span>
+          <span class="crypto-value">Ed25519 + SHA-256 (Payload JSON canónico)</span>
+        </div>
+
+        <div class="crypto-field">
+          <span class="crypto-label">Huella de Clave Pública (Fingerprint SHA-256)</span>
+          <span class="crypto-value">{{ report.public_key_fingerprint }}</span>
+        </div>
+
+        <div class="crypto-field crypto-field-full">
+          <span class="crypto-label">Resumen Criptográfico SHA-256 del Payload</span>
+          <span class="crypto-value">{{ report.payload_sha256 }}</span>
+        </div>
+
+        <div class="crypto-field crypto-field-full">
+          <span class="crypto-label">Firma Digital Ed25519 (Base64)</span>
+          <span class="crypto-value">{{ report.signature_b64 }}</span>
+        </div>
+      </div>
+
+      <details class="json-details no-print">
+        <summary class="json-details-summary">
+          <span>Ver sobre JSON firmado completo (para validación o auditoría)</span>
+          <span class="badge badge-neutral">JSON verificable</span>
+        </summary>
+        <div class="json-details-body">
+          <div class="json-toolbar">
+            <button type="button" class="btn btn-secondary btn-sm" data-action="copy-json">Copiar JSON</button>
+          </div>
+          <pre id="signed-json-content" class="code-block">{{ envelope_json }}</pre>
+        </div>
+      </details>
+    </div>
+  </section>
+</div>
+{% endblock %}

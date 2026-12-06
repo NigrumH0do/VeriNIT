@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Verificación 2FA{% endblock %}
+
+{% block content %}
+<div class="auth-shell">
+  <section class="card">
+    <div class="auth-card-head">
+      <h1>Verificación en dos pasos (2FA)</h1>
+      <p class="page-subtitle">
+        Cuenta: <span class="mono">{{ user_email }}</span>
+      </p>
+    </div>
+
+    <div class="auth-card-body">
+      <div class="alert alert-info">
+        <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        <div class="alert-body">
+          Tu sesión se encuentra en estado <code class="mono">pending_2fa</code>. Para activar el acceso completo al panel y a tus informes, valida tu código TOTP de 6 dígitos o uno de tus códigos de respaldo de un solo uso.
+        </div>
+      </div>
+
+      <form method="post" action="/2fa" class="form-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+        <div class="form-group">
+          <label for="totp-code" class="form-label">Código TOTP o código de respaldo</label>
+          <input
+            type="text"
+            id="totp-code"
+            name="code"
+            class="form-control form-control-mono"
+            placeholder="123456 o XXXX-XXXX"
+            autocomplete="one-time-code"
+            inputmode="text"
+            minlength="6"
+            maxlength="16"
+            required
+          >
+          <span class="form-help">Acepta códigos de 6 dígitos de tu app autenticadora (Google Authenticator, Authy, Aegis) o un código de respaldo <span class="mono">XXXX-XXXX</span>.</span>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-block btn-lg">Verificar y Continuar</button>
+      </form>
+
+      <div class="auth-footer-links">
+        <span>¿Deseas cancelar el inicio de sesión?</span>
+        <form method="post" action="/logout" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-ghost btn-sm">Cerrar sesión pendiente</button>
+        </form>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

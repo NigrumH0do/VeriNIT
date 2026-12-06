@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}Bandeja Demo{% endblock %}
+
+{% block content %}
+<div class="section-stack">
+  <div class="page-header">
+    <div class="page-header-text">
+      <span class="page-eyebrow">Entorno de Demostración Local</span>
+      <h1>Bandeja de salida simulada (Demo Outbox)</h1>
+      <p class="page-subtitle">Mensajes de recuperación de contraseña generados sin depender de servidores SMTP externos.</p>
+    </div>
+    <div class="page-header-actions">
+      <a href="/forgot-password" class="btn btn-secondary">Solicitar restablecimiento</a>
+      <a href="{{ '/dashboard' if current_user else '/login' }}" class="btn btn-primary">
+        {{ 'Ir al Panel' if current_user else 'Ir a Iniciar Sesión' }}
+      </a>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="card-header">
+      <div class="card-header-title">
+        <h2>Correos emitidos</h2>
+        <span class="badge badge-info tabular">{{ messages|length }} mensajes</span>
+      </div>
+      <span class="badge badge-neutral">Solo visible cuando DEMO_OUTBOX=true</span>
+    </div>
+
+    {% if messages %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Destinatario</th>
+              <th>Asunto</th>
+              <th>Emitido (UTC)</th>
+              <th>Vigencia</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in messages %}
+              <tr>
+                <td class="mono tabular">#{{ m.id }}</td>
+                <td class="mono">{{ m.recipient_email }}</td>
+                <td><strong>{{ m.subject }}</strong></td>
+                <td class="mono tabular">
+                  {{ m.created_at.strftime('%Y-%m-%d %H:%M:%S') if m.created_at and m.created_at.strftime is defined else m.created_at }}
+                </td>
+                <td>
+                  <span class="badge badge-alert mono tabular">
+                    Expira: {{ m.expires_at.strftime('%Y-%m-%d %H:%M UTC') if m.expires_at and m.expires_at.strftime is defined else m.expires_at }}
+                  </span>
+                </td>
+                <td>
+                  <a href="{{ m.reset_url }}" class="btn btn-primary btn-sm">Abrir enlace de restablecimiento</a>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <svg class="icon icon-xl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+          <polyline points="22,6 12,13 2,6"></polyline>
+        </svg>
+        <div class="empty-state-title">No hay correos de recuperación registrados</div>
+        <p>Usa la opción «¿Olvidaste tu contraseña?» para generar un token de un solo uso y visualizarlo aquí.</p>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,65 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: verinit-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-verinit}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-verinit_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Ejecuta ./scripts/setup.sh primero}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Ejecuta ./scripts/setup.sh primero}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    networks:
+      - verinit_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_ADMIN_USER:-verinit_admin} -d ${POSTGRES_DB:-verinit}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    security_opt:
+      - no-new-privileges:true
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    container_name: verinit-app
+    restart: unless-stopped
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${APP_DB_USER:-verinit_app}:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-verinit}
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+      - "${HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./secrets:/app/secrets:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - verinit_internal
+      - verinit_public
+
+networks:
+  verinit_internal:
+    driver: bridge
+    internal: true
+  verinit_public:
+    driver: bridge
+
+volumes:
+  pgdata:
