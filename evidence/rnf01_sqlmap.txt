@@ -1,0 +1,65 @@
+=== VeriNIT RNF-01: Verificacion de validacion de entrada y prevencion de inyeccion ===
+Fecha UTC: 2026-12-06T08:45:43Z
+Objetivo: Entorno local VeriNIT (app FastAPI + PostgreSQL 16)
+
+--- 1. Ejecucion de suite automatizada RNF-01 (422 estricto, cero 500) ---
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /app
+configfile: pytest.ini
+plugins: asyncio-1.5.0, anyio-4.16.0, platformdirs-4.14.9
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+tests/security/test_rnf_01_input.py::test_rnf01_malicious_and_invalid_nits_return_422_never_500 PASSED [ 50%]
+tests/security/test_rnf_01_input.py::test_rnf01_malicious_inputs_on_auth_endpoints_return_422_never_500 PASSED [100%]
+
+============================== 2 passed in 1.46s ===============================
+
+--- 2. Auditoria estatica de consultas SQL parametrizadas (SQLAlchemy 2.0 ORM) ---
+Archivos Python auditados en app/: 47
+Interpolaciones SQL inseguras detectadas: 6
+  [WARN] app/scoring/engine.py:453: text=_sanitize_pdf_text(f"Resumen: {assessment['summary']}"),
+  [WARN] app/scoring/engine.py:464: text=_sanitize_pdf_text(f"Recomendacion: {assessment['recommendation']}"),
+  [WARN] app/scoring/engine.py:484: pdf.cell(48, 5.5, text=_sanitize_pdf_text(f"{label}:", max_len=60))
+  [WARN] app/scoring/engine.py:601: text=_sanitize_pdf_text(f"Detalle: {alert['detalle']}", max_len=600),
+  [WARN] app/scoring/engine.py:612: text=_sanitize_pdf_text(f"URL: {alert['url_fuente']}", max_len=300),
+  [WARN] app/scoring/engine.py:636: pdf.cell(38, 4.8, text=_sanitize_pdf_text(f"{label}:", max_len=40))
+
+--- 3. Ejecucion real de sqlmap (estrictamente contra 127.0.0.1 local) ---
+[08:46:26] [INFO] using '/tmp/tmp.a3XoYcd9d4/sqlmap/results-12062026_0846am.csv' as the CSV results file in multiple targets mode
+[08:46:26] [INFO] testing connection to the target URL
+[08:46:26] [WARNING] the web server responded with an HTTP error code (403) which could interfere with the results of the tests
+[08:46:26] [INFO] checking if the target is protected by some kind of WAF/IPS
+[08:46:26] [INFO] testing if the target URL content is stable
+[08:46:27] [INFO] target URL content is stable
+[08:46:27] [INFO] testing if GET parameter 'nit' is dynamic
+[08:46:27] [WARNING] GET parameter 'nit' does not appear to be dynamic
+[08:46:27] [WARNING] heuristic (basic) test shows that GET parameter 'nit' might not be injectable
+[08:46:27] [INFO] testing for SQL injection on GET parameter 'nit'
+[08:46:27] [INFO] testing 'AND boolean-based blind - WHERE or HAVING clause'
+[08:46:27] [INFO] testing 'Boolean-based blind - Parameter replace (original value)'
+[08:46:27] [INFO] testing 'MySQL >= 5.1 AND error-based - WHERE, HAVING, ORDER BY or GROUP BY clause (EXTRACTVALUE)'
+[08:46:27] [INFO] testing 'PostgreSQL AND error-based - WHERE or HAVING clause'
+[08:46:27] [INFO] testing 'Microsoft SQL Server/Sybase AND error-based - WHERE or HAVING clause (IN)'
+[08:46:27] [INFO] testing 'Oracle AND error-based - WHERE or HAVING clause (XMLType)'
+[08:46:27] [INFO] testing 'Generic inline queries'
+[08:46:27] [INFO] testing 'PostgreSQL > 8.1 stacked queries (comment)'
+[08:46:27] [INFO] testing 'Microsoft SQL Server/Sybase stacked queries (comment)'
+[08:46:27] [INFO] testing 'Oracle stacked queries (DBMS_PIPE.RECEIVE_MESSAGE - comment)'
+[08:46:27] [INFO] testing 'MySQL >= 5.0.12 AND time-based blind (query SLEEP)'
+[08:46:27] [INFO] testing 'PostgreSQL > 8.1 AND time-based blind'
+[08:46:28] [INFO] testing 'Microsoft SQL Server/Sybase time-based blind (IF)'
+[08:46:28] [INFO] testing 'Oracle AND time-based blind'
+it is recommended to perform only basic UNION tests if there is not at least one other (potential) technique found. Do you want to reduce the number of requests? [Y/n] Y
+[08:46:28] [INFO] testing 'Generic UNION query (NULL) - 1 to 10 columns'
+[08:46:28] [WARNING] GET parameter 'nit' does not seem to be injectable
+[08:46:28] [ERROR] all tested parameters do not appear to be injectable. Try to increase values for '--level'/'--risk' options if you wish to perform more tests. If you suspect that there is some kind of protection mechanism involved (e.g. WAF) maybe you could try to use option '--tamper' (e.g. '--tamper=space2comment') and/or switch '--random-agent', skipping to the next target
+[08:46:28] [WARNING] HTTP error codes detected during run:
+403 (Forbidden) - 75 times
+[08:46:28] [INFO] you can find results of scanning in multiple targets mode inside the CSV file '/tmp/tmp.a3XoYcd9d4/sqlmap/results-12062026_0846am.csv'
+[08:46:28] [WARNING] your sqlmap version is outdated
+
+[*] ending @ 08:46:28 /2026-12-06/
+

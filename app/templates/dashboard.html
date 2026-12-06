@@ -6,9 +6,9 @@
 <div class="section-stack">
   <div class="page-header">
     <div class="page-header-text">
-      <span class="page-eyebrow">Cumplimiento Corporativo · Colombia</span>
-      <h1>Panel de Consulta de Antecedentes por NIT</h1>
-      <p class="page-subtitle">Evalúa empresas colombianas en 5 fuentes de riesgo y genera informes certificados con firma digital Ed25519.</p>
+      <span class="page-eyebrow">Plataforma OSINT Empresarial · Colombia</span>
+      <h1>Panel de Consulta de Riesgo por NIT</h1>
+      <p class="page-subtitle">Consulta fuentes públicas oficiales en paralelo, evalúa el semáforo de 4 estados (🟢🟡🔴⚪) y genera informes firmados en PDF y JSON (Ed25519).</p>
     </div>
     <div class="page-header-actions">
       <a href="/verify" class="btn btn-secondary">Verificar informe JSON</a>
@@ -22,7 +22,7 @@
     </div>
   </div>
 
-  <!-- KPI Summary Strip -->
+  <!-- KPI Summary Strip (5 cards including UNVERIFIED ⚪) -->
   <section class="kpi-grid" aria-label="Resumen de informes generados">
     <article class="kpi-card">
       <div class="kpi-top">
@@ -30,38 +30,47 @@
         <span class="badge badge-info">Privados</span>
       </div>
       <div class="kpi-value tabular">{{ stats.total if stats is defined else reports|length }}</div>
-      <span class="kpi-caption">Aislados a tu cuenta (control A01)</span>
+      <span class="kpi-caption">Aislados a tu cuenta (RNF-11)</span>
     </article>
 
     <article class="kpi-card">
       <div class="kpi-top">
         <span class="kpi-label">Riesgo Bajo</span>
-        <span class="badge badge-risk-low"><span class="badge-dot" aria-hidden="true"></span>Bajo</span>
+        <span class="badge badge-risk-low"><span class="badge-dot" aria-hidden="true"></span>🟢 Bajo</span>
       </div>
       <div class="kpi-value kpi-value-low tabular">{{ stats.low if stats is defined else 0 }}</div>
-      <span class="kpi-caption">Sin hallazgos críticos activos</span>
+      <span class="kpi-caption">Todas las fuentes vigentes sin hallazgos</span>
     </article>
 
     <article class="kpi-card">
       <div class="kpi-top">
         <span class="kpi-label">Riesgo Medio</span>
-        <span class="badge badge-risk-medium"><span class="badge-dot" aria-hidden="true"></span>Medio</span>
+        <span class="badge badge-risk-medium"><span class="badge-dot" aria-hidden="true"></span>🟡 Medio</span>
       </div>
       <div class="kpi-value kpi-value-medium tabular">{{ stats.medium if stats is defined else 0 }}</div>
-      <span class="kpi-caption">Requiere debida diligencia ampliada</span>
+      <span class="kpi-caption">Señales de alerta o posible homónimo</span>
     </article>
 
     <article class="kpi-card">
       <div class="kpi-top">
         <span class="kpi-label">Riesgo Alto</span>
-        <span class="badge badge-risk-high"><span class="badge-dot" aria-hidden="true"></span>Alto</span>
+        <span class="badge badge-risk-high"><span class="badge-dot" aria-hidden="true"></span>🔴 Alto</span>
       </div>
       <div class="kpi-value kpi-value-high tabular">{{ stats.high if stats is defined else 0 }}</div>
-      <span class="kpi-caption">Alertas severas o listas restrictivas</span>
+      <span class="kpi-caption">Alertas severas o listas sancionatorias</span>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">No Verificados</span>
+        <span class="badge badge-risk-unverified"><span class="badge-dot" aria-hidden="true"></span>⚪ Incompletos</span>
+      </div>
+      <div class="kpi-value kpi-value-unverified tabular">{{ stats.unverified if (stats is defined and stats.unverified is defined) else 0 }}</div>
+      <span class="kpi-caption">Fuente no disponible o desactualizada</span>
     </article>
   </section>
 
-  <!-- Query Form + Sample NITs -->
+  <!-- Query Form + Quick Test NITs -->
   <div class="dashboard-top-grid">
     <section id="nit-query-card" class="card">
       <div class="card-header">
@@ -72,11 +81,11 @@
           </svg>
           <h2>Consultar NIT Empresarial</h2>
         </div>
-        <span class="badge badge-neutral">Ed25519 + SHA-256</span>
+        <span class="badge badge-neutral">Ed25519 + PDF</span>
       </div>
 
       <div class="card-body">
-        <form method="post" action="/reports/query" class="form-stack">
+        <form method="post" action="/consulta" class="form-stack" data-nit-query-form>
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
           <div class="form-group">
@@ -87,7 +96,7 @@
               name="nit"
               class="form-control form-control-mono"
               value="{{ nit_input or '' }}"
-              placeholder="Ej: 900100201-8"
+              placeholder="Ej: 899999068-1 o 900100201-8"
               minlength="8"
               maxlength="20"
               autocomplete="off"
@@ -95,36 +104,58 @@
               required
             >
             <span class="nit-feedback" data-nit-feedback aria-live="polite">
-              Formato esperado: 9 dígitos + dígito de verificación (ej. 900100201-8).
+              Formato esperado: 6 a 10 dígitos + guion + dígito de verificación DIAN (ej. 899999068-1).
             </span>
           </div>
 
-          <div class="captcha-box">
-            <div class="captcha-header">
-              <span class="captcha-title">
-                <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                </svg>
-                Verificación anti-automatización (CAPTCHA)
-              </span>
-              <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-captcha">Recargar</button>
-            </div>
-            <div class="captcha-visual-row">
-              <img src="/captcha/{{ captcha_id }}.svg" alt="Código Captcha" class="captcha-img" data-captcha-img>
-              <input type="hidden" name="captcha_id" value="{{ captcha_id }}" data-captcha-id>
-              <div class="captcha-input-wrap">
-                <label for="query-captcha-answer" class="sr-only">Código de verificación</label>
-                <input
-                  type="text"
-                  id="query-captcha-answer"
-                  name="captcha_answer"
-                  class="form-control form-control-mono"
-                  placeholder="Escribe el código"
-                  autocomplete="off"
-                  required
-                >
+          {% if captcha_id %}
+            <div class="captcha-box">
+              <div class="captcha-header">
+                <span class="captcha-title">
+                  <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                  </svg>
+                  Verificación anti-automatización (CAPTCHA)
+                </span>
+                <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-captcha">Recargar</button>
+              </div>
+              <div class="captcha-visual-row">
+                <img src="/captcha/{{ captcha_id }}.svg" alt="Código Captcha" class="captcha-img" data-captcha-img>
+                <input type="hidden" name="captcha_id" value="{{ captcha_id }}" data-captcha-id>
+                <div class="captcha-input-wrap">
+                  <label for="query-captcha-answer" class="sr-only">Código de verificación</label>
+                  <input
+                    type="text"
+                    id="query-captcha-answer"
+                    name="captcha_answer"
+                    class="form-control form-control-mono"
+                    placeholder="Escribe el código"
+                    autocomplete="off"
+                    required
+                  >
+                </div>
               </div>
             </div>
+          {% endif %}
+
+          <label class="checkbox-card" for="async-mode-toggle">
+            <input type="checkbox" id="async-mode-toggle" name="async_mode" value="true" data-async-mode>
+            <span class="checkbox-card-body">
+              <span class="checkbox-card-title">Consulta asíncrona en segundo plano</span>
+              <span class="checkbox-card-help">
+                Ejecuta <code class="mono">POST /api/consulta</code> (<code class="mono">async_mode: true</code>) con seguimiento en vivo sobre <code class="mono">GET /api/consulta/jobs/{id}</code> hasta abrir el informe.
+              </span>
+            </span>
+          </label>
+
+          <div id="async-job-status" class="async-status-box is-hidden" role="status" aria-live="polite" data-async-status>
+            <div class="async-status-head">
+              <span class="async-spinner" aria-hidden="true"></span>
+              <strong data-async-title>Procesando consulta OSINT en segundo plano…</strong>
+              <span class="badge badge-info mono" data-async-state>pending</span>
+            </div>
+            <p class="async-status-detail" data-async-detail>Consultando fuentes públicas y normalizando alertas…</p>
+            <progress class="async-progress" max="100" value="15" data-async-progress>15%</progress>
           </div>
 
           <button type="submit" class="btn btn-primary btn-block btn-lg">
@@ -148,70 +179,178 @@
       </div>
 
       <div class="card-body">
-        {% set low_companies = sample_companies | selectattr('risk_level', 'equalto', 'LOW') | list %}
-        {% set medium_companies = sample_companies | selectattr('risk_level', 'equalto', 'MEDIUM') | list %}
-        {% set high_companies = sample_companies | selectattr('risk_level', 'equalto', 'HIGH') | list %}
-
         <div class="sample-groups">
-          {% if low_companies %}
-            <div>
-              <div class="sample-group-title">
-                <span class="badge badge-risk-low"><span class="badge-dot" aria-hidden="true"></span>Riesgo Bajo</span>
-                <span class="tabular">{{ low_companies|length }} empresas</span>
-              </div>
-              <div class="sample-pills">
-                {% for c in low_companies %}
-                  <button type="button" class="sample-pill" data-fill-nit="{{ c.nit }}" title="{{ c.legal_name }} ({{ c.sector }})">
-                    <span class="sample-pill-top">
-                      <span class="sample-pill-nit">{{ c.nit }}</span>
-                      <span class="sample-pill-score sample-pill-score-low tabular">{{ c.risk_score }}/100</span>
-                    </span>
-                    <span class="sample-pill-name">{{ c.legal_name }}</span>
-                    <span class="sample-pill-sector">{{ c.sector }}</span>
-                  </button>
-                {% endfor %}
-              </div>
+          <!-- Real Colombian Open Data NITs -->
+          <div>
+            <div class="sample-group-title">
+              <span class="badge badge-live"><span class="badge-dot" aria-hidden="true"></span>NITs Reales (Datos Abiertos)</span>
+              <span>datos.gov.co / OFAC</span>
             </div>
-          {% endif %}
+            <div class="sample-pills">
+              <button type="button" class="sample-pill sample-pill-live" data-fill-nit="899999068-1" title="ECOPETROL S.A. — Datos Abiertos Colombia">
+                <span class="sample-pill-top">
+                  <span class="sample-pill-nit">899999068-1</span>
+                  <span class="sample-pill-score sample-pill-score-live">Datos Abiertos</span>
+                </span>
+                <span class="sample-pill-name">Ecopetrol S.A.</span>
+                <span class="sample-pill-sector">RUES · SECOP · Contraloría · OFAC</span>
+              </button>
 
-          {% if medium_companies %}
-            <div>
-              <div class="sample-group-title">
-                <span class="badge badge-risk-medium"><span class="badge-dot" aria-hidden="true"></span>Riesgo Medio</span>
-                <span class="tabular">{{ medium_companies|length }} empresas</span>
-              </div>
-              <div class="sample-pills">
-                {% for c in medium_companies %}
-                  <button type="button" class="sample-pill" data-fill-nit="{{ c.nit }}" title="{{ c.legal_name }} ({{ c.sector }})">
-                    <span class="sample-pill-top">
-                      <span class="sample-pill-nit">{{ c.nit }}</span>
-                      <span class="sample-pill-score sample-pill-score-medium tabular">{{ c.risk_score }}/100</span>
-                    </span>
-                    <span class="sample-pill-name">{{ c.legal_name }}</span>
-                    <span class="sample-pill-sector">{{ c.sector }}</span>
-                  </button>
-                {% endfor %}
-              </div>
+              <button type="button" class="sample-pill sample-pill-live" data-fill-nit="800197268-4" title="DIAN — Dirección de Impuestos y Aduanas Nacionales">
+                <span class="sample-pill-top">
+                  <span class="sample-pill-nit">800197268-4</span>
+                  <span class="sample-pill-score sample-pill-score-live">Datos Abiertos</span>
+                </span>
+                <span class="sample-pill-name">DIAN</span>
+                <span class="sample-pill-sector">Dirección de Impuestos y Aduanas Nacionales</span>
+              </button>
             </div>
-          {% endif %}
+          </div>
 
-          {% if high_companies %}
+          <!-- Demo NITs (Featured 🟢🟡🔴 + Backend Sample Catalog if provided) -->
+          {% set demo_items = sample_companies if (sample_companies is defined and sample_companies) else [] %}
+          {% if demo_items %}
+            {% set ns = namespace(low=[], medium=[], high=[], unverified=[]) %}
+            {% for c in demo_items %}
+              {% if c.nit not in ('899999068-1', '800197268-4') %}
+                {% set lvl = (c.risk_level or c.tier or 'LOW')|upper %}
+                {% if lvl.startswith('HIGH') %}
+                  {% set ns.high = ns.high + [c] %}
+                {% elif lvl.startswith('MEDIUM') %}
+                  {% set ns.medium = ns.medium + [c] %}
+                {% elif lvl == 'UNVERIFIED' %}
+                  {% set ns.unverified = ns.unverified + [c] %}
+                {% else %}
+                  {% set ns.low = ns.low + [c] %}
+                {% endif %}
+              {% endif %}
+            {% endfor %}
+
+            {% if ns.low %}
+              <div>
+                <div class="sample-group-title">
+                  <span class="badge badge-risk-low"><span class="badge-dot" aria-hidden="true"></span>🟢 Demo Riesgo Bajo</span>
+                  <span class="tabular">{{ ns.low|length }} empresas</span>
+                </div>
+                <div class="sample-pills">
+                  {% for c in ns.low %}
+                    <button type="button" class="sample-pill" data-fill-nit="{{ c.nit }}" title="{{ c.legal_name }} ({{ c.sector }})">
+                      <span class="sample-pill-top">
+                        <span class="sample-pill-nit">{{ c.nit }}</span>
+                        <span class="sample-pill-score sample-pill-score-low tabular">{{ (c.risk_score ~ '/100') if (c.risk_score is defined and c.risk_score is not none) else '🟢 Bajo' }}</span>
+                      </span>
+                      <span class="sample-pill-name">{{ c.legal_name }}</span>
+                      <span class="sample-pill-sector">{{ c.sector }}</span>
+                    </button>
+                  {% endfor %}
+                </div>
+              </div>
+            {% endif %}
+
+            {% if ns.medium %}
+              <div>
+                <div class="sample-group-title">
+                  <span class="badge badge-risk-medium"><span class="badge-dot" aria-hidden="true"></span>🟡 Demo Riesgo Medio</span>
+                  <span class="tabular">{{ ns.medium|length }} empresas</span>
+                </div>
+                <div class="sample-pills">
+                  {% for c in ns.medium %}
+                    <button type="button" class="sample-pill" data-fill-nit="{{ c.nit }}" title="{{ c.legal_name }} ({{ c.sector }})">
+                      <span class="sample-pill-top">
+                        <span class="sample-pill-nit">{{ c.nit }}</span>
+                        <span class="sample-pill-score sample-pill-score-medium tabular">{{ (c.risk_score ~ '/100') if (c.risk_score is defined and c.risk_score is not none) else '🟡 Medio' }}</span>
+                      </span>
+                      <span class="sample-pill-name">{{ c.legal_name }}</span>
+                      <span class="sample-pill-sector">{{ c.sector }}</span>
+                    </button>
+                  {% endfor %}
+                </div>
+              </div>
+            {% endif %}
+
+            {% if ns.high %}
+              <div>
+                <div class="sample-group-title">
+                  <span class="badge badge-risk-high"><span class="badge-dot" aria-hidden="true"></span>🔴 Demo Riesgo Alto</span>
+                  <span class="tabular">{{ ns.high|length }} empresas</span>
+                </div>
+                <div class="sample-pills">
+                  {% for c in ns.high %}
+                    <button type="button" class="sample-pill" data-fill-nit="{{ c.nit }}" title="{{ c.legal_name }} ({{ c.sector }})">
+                      <span class="sample-pill-top">
+                        <span class="sample-pill-nit">{{ c.nit }}</span>
+                        <span class="sample-pill-score sample-pill-score-high tabular">{{ (c.risk_score ~ '/100') if (c.risk_score is defined and c.risk_score is not none) else '🔴 Alto' }}</span>
+                      </span>
+                      <span class="sample-pill-name">{{ c.legal_name }}</span>
+                      <span class="sample-pill-sector">{{ c.sector }}</span>
+                    </button>
+                  {% endfor %}
+                </div>
+              </div>
+            {% endif %}
+
+            {% if ns.unverified %}
+              <div>
+                <div class="sample-group-title">
+                  <span class="badge badge-risk-unverified"><span class="badge-dot" aria-hidden="true"></span>⚪ Demo No Verificado</span>
+                  <span class="tabular">{{ ns.unverified|length }} empresas</span>
+                </div>
+                <div class="sample-pills">
+                  {% for c in ns.unverified %}
+                    <button type="button" class="sample-pill" data-fill-nit="{{ c.nit }}" title="{{ c.legal_name }} ({{ c.sector }})">
+                      <span class="sample-pill-top">
+                        <span class="sample-pill-nit">{{ c.nit }}</span>
+                        <span class="sample-pill-score sample-pill-score-unverified">⚪ Incompleto</span>
+                      </span>
+                      <span class="sample-pill-name">{{ c.legal_name }}</span>
+                      <span class="sample-pill-sector">{{ c.sector }}</span>
+                    </button>
+                  {% endfor %}
+                </div>
+              </div>
+            {% endif %}
+          {% else %}
             <div>
               <div class="sample-group-title">
-                <span class="badge badge-risk-high"><span class="badge-dot" aria-hidden="true"></span>Riesgo Alto</span>
-                <span class="tabular">{{ high_companies|length }} empresas</span>
+                <span class="badge badge-neutral">NITs de Demostración (Escenarios Semáforo)</span>
+                <span>Modo simulado / demo</span>
               </div>
               <div class="sample-pills">
-                {% for c in high_companies %}
-                  <button type="button" class="sample-pill" data-fill-nit="{{ c.nit }}" title="{{ c.legal_name }} ({{ c.sector }})">
-                    <span class="sample-pill-top">
-                      <span class="sample-pill-nit">{{ c.nit }}</span>
-                      <span class="sample-pill-score sample-pill-score-high tabular">{{ c.risk_score }}/100</span>
-                    </span>
-                    <span class="sample-pill-name">{{ c.legal_name }}</span>
-                    <span class="sample-pill-sector">{{ c.sector }}</span>
-                  </button>
-                {% endfor %}
+                <button type="button" class="sample-pill" data-fill-nit="900100201-8" title="Andes Cloud Solutions S.A.S. — Riesgo Bajo">
+                  <span class="sample-pill-top">
+                    <span class="sample-pill-nit">900100201-8</span>
+                    <span class="sample-pill-score sample-pill-score-low">🟢 Bajo</span>
+                  </span>
+                  <span class="sample-pill-name">Andes Cloud Solutions S.A.S.</span>
+                  <span class="sample-pill-sector">Tecnología · Sin hallazgos</span>
+                </button>
+
+                <button type="button" class="sample-pill" data-fill-nit="900200301-5" title="Constructora Valles del Norte S.A. — Riesgo Medio">
+                  <span class="sample-pill-top">
+                    <span class="sample-pill-nit">900200301-5</span>
+                    <span class="sample-pill-score sample-pill-score-medium">🟡 Medio</span>
+                  </span>
+                  <span class="sample-pill-name">Constructora Valles del Norte S.A.</span>
+                  <span class="sample-pill-sector">Obras Civiles · Alerta SECOP I</span>
+                </button>
+
+                <button type="button" class="sample-pill" data-fill-nit="900300401-2" title="Consorcio Vial Horizonte S.A.S. — Riesgo Alto">
+                  <span class="sample-pill-top">
+                    <span class="sample-pill-nit">900300401-2</span>
+                    <span class="sample-pill-score sample-pill-score-high">🔴 Alto</span>
+                  </span>
+                  <span class="sample-pill-name">Consorcio Vial Horizonte S.A.S.</span>
+                  <span class="sample-pill-sector">Infraestructura · Contraloría + SECOP I</span>
+                </button>
+
+                <button type="button" class="sample-pill" data-fill-nit="900200304-7" title="Inversiones Portuarias del Magdalena S.A. — Posible Homónimo">
+                  <span class="sample-pill-top">
+                    <span class="sample-pill-nit">900200304-7</span>
+                    <span class="sample-pill-score sample-pill-score-medium">🟡 Homónimo</span>
+                  </span>
+                  <span class="sample-pill-name">Inversiones Portuarias del Magdalena</span>
+                  <span class="sample-pill-sector">Coincidencia por nombre en OFAC</span>
+                </button>
               </div>
             </div>
           {% endif %}
@@ -227,7 +366,7 @@
         <h2>Mis Informes Privados</h2>
         <span class="badge badge-neutral tabular">{{ reports|length }} registros</span>
       </div>
-      <span class="form-help">Solo visibles para el propietario autenticado</span>
+      <span class="form-help">Cifrados en reposo con AES-256-GCM · Solo visibles para el propietario</span>
     </div>
 
     {% if reports %}
@@ -238,14 +377,14 @@
               <th>Fecha (UTC)</th>
               <th>NIT</th>
               <th>Razón Social</th>
-              <th>Puntaje y Semáforo</th>
+              <th>Semáforo y Puntaje</th>
               <th>Hash SHA-256</th>
               <th>Acciones</th>
             </tr>
           </thead>
           <tbody>
             {% for r in reports %}
-              {% set level_lower = (r.risk_level or 'LOW')|lower %}
+              {% set level_lower = (r.risk_level or 'UNVERIFIED')|lower %}
               <tr>
                 <td class="mono tabular">
                   {{ r.created_at.strftime('%Y-%m-%d %H:%M') if r.created_at and r.created_at.strftime is defined else r.created_at }}
@@ -256,17 +395,22 @@
                   {% if level_lower == 'high' %}
                     <span class="badge badge-risk-high tabular">
                       <span class="badge-dot" aria-hidden="true"></span>
-                      Riesgo Alto · {{ r.risk_score }}/100
+                      🔴 Riesgo Alto · {{ r.risk_score }}/100
                     </span>
                   {% elif level_lower == 'medium' %}
                     <span class="badge badge-risk-medium tabular">
                       <span class="badge-dot" aria-hidden="true"></span>
-                      Riesgo Medio · {{ r.risk_score }}/100
+                      🟡 Riesgo Medio · {{ r.risk_score }}/100
+                    </span>
+                  {% elif level_lower == 'unverified' %}
+                    <span class="badge badge-risk-unverified tabular">
+                      <span class="badge-dot" aria-hidden="true"></span>
+                      ⚪ No Verificado · {{ r.risk_score }}/100
                     </span>
                   {% else %}
                     <span class="badge badge-risk-low tabular">
                       <span class="badge-dot" aria-hidden="true"></span>
-                      Riesgo Bajo · {{ r.risk_score }}/100
+                      🟢 Riesgo Bajo · {{ r.risk_score }}/100
                     </span>
                   {% endif %}
                 </td>
@@ -278,7 +422,8 @@
                 <td>
                   <div class="table-actions">
                     <a href="/reports/{{ r.id }}" class="btn btn-primary btn-sm">Ver Informe</a>
-                    <a href="/reports/{{ r.id }}/download" class="btn btn-secondary btn-sm">Descargar JSON</a>
+                    <a href="/reports/{{ r.id }}/pdf" class="btn btn-secondary btn-sm">PDF</a>
+                    <a href="/reports/{{ r.id }}/download" class="btn btn-secondary btn-sm">JSON</a>
                   </div>
                 </td>
               </tr>
@@ -294,7 +439,7 @@
           <line x1="9" y1="15" x2="15" y2="15"></line>
         </svg>
         <div class="empty-state-title">Todavía no has generado informes</div>
-        <p>Selecciona uno de los NITs de prueba rápida o ingresa un NIT colombiano en el formulario superior para emitir tu primer informe firmado.</p>
+        <p>Selecciona un NIT real de datos abiertos o uno de demostración en el panel superior para emitir tu primer informe firmado en PDF y JSON.</p>
       </div>
     {% endif %}
   </section>

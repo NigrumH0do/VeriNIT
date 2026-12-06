@@ -10,8 +10,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Crear usuario y grupo no-root dedicados
+# Aplicar parches de seguridad del SO base y crear usuario no-root dedicado (RNF-12, RNF-14)
 RUN set -eux; \
+    apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*; \
     if ! getent group "${APP_GID}" >/dev/null 2>&1; then \
         groupadd -g "${APP_GID}" verinit; \
     fi; \
@@ -20,19 +21,21 @@ RUN set -eux; \
     fi
 
 COPY requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt
+RUN pip install --no-cache-dir --upgrade pip==26.3 && \
+    pip install --no-cache-dir -r /app/requirements.txt
 
 COPY --chown=${APP_UID}:${APP_GID} app /app/app
 COPY --chown=${APP_UID}:${APP_GID} tests /app/tests
 COPY --chown=${APP_UID}:${APP_GID} pytest.ini /app/pytest.ini
 
-RUN mkdir -p /app/secrets && chown ${APP_UID}:${APP_GID} /app /app/secrets
+RUN mkdir -p /app/secrets /app/docs /app/evidence && \
+    chown -R ${APP_UID}:${APP_GID} /app
 
 USER ${APP_UID}:${APP_GID}
 
-EXPOSE 8080 8443
+EXPOSE 8000
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=5 \
-    CMD python -c "import ssl, urllib.request; ctx = ssl._create_unverified_context(); r = urllib.request.urlopen('https://127.0.0.1:8443/health', context=ctx, timeout=4); assert r.status == 200"
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=6 \
+    CMD python -c "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4); assert r.status == 200"
 
-CMD ["python", "-m", "app.server"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-server-header", "--timeout-keep-alive", "15", "--limit-concurrency", "200"]

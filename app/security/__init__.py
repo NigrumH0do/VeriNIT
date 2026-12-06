@@ -1,1 +1,1 @@
-"""Modulo de controles criptograficos y de seguridad de VeriNIT."""
+"""Eventos de seguridad, deteccion de intrusion, avisos y rate limiting."""

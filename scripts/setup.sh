@@ -10,12 +10,12 @@ echo "  VeriNIT - Inicializacion criptografica y de entorno"
 echo "============================================================"
 
 if ! command -v openssl >/dev/null 2>&1; then
-  echo "[ERROR] OpenSSL es requerido para generar certificados TLS y llaves Ed25519."
+  echo "[ERROR] OpenSSL es requerido para generar certificados TLS y llaves criptograficas."
   exit 1
 fi
 
-mkdir -p "${SECRETS_DIR}"
-chmod 700 "${SECRETS_DIR}"
+mkdir -p "${SECRETS_DIR}" "${ROOT_DIR}/backups" "${ROOT_DIR}/evidence" "${ROOT_DIR}/docs"
+chmod 700 "${SECRETS_DIR}" "${ROOT_DIR}/backups"
 
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
@@ -36,49 +36,45 @@ if [ ! -f "${SECRETS_DIR}/tls.key" ] || [ ! -f "${SECRETS_DIR}/tls.crt" ]; then
     -subj "/C=CO/ST=Bogota/L=Bogota/O=VeriNIT Security/OU=AppSec/CN=localhost" \
     -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" \
     >/dev/null 2>&1
-  chmod 600 "${SECRETS_DIR}/tls.key"
-  chmod 644 "${SECRETS_DIR}/tls.crt"
-else
-  echo "[1/3] Certificados TLS existentes detectados en secrets/ (se conservan)."
-  chmod 600 "${SECRETS_DIR}/tls.key"
-  chmod 644 "${SECRETS_DIR}/tls.crt"
 fi
+chmod 600 "${SECRETS_DIR}/tls.key"
+chmod 644 "${SECRETS_DIR}/tls.crt"
 
-# 2. Par de llaves Ed25519 para firma digital de informes (RNF-10)
+# 2. Par de llaves Ed25519 para firma de informes y tokens (RNF-16)
 if [ ! -f "${SECRETS_DIR}/ed25519_private.pem" ] || [ ! -f "${SECRETS_DIR}/ed25519_public.pem" ]; then
-  echo "[2/3] Generando par de llaves Ed25519 para firma de informes..."
+  echo "[2/3] Generando par de llaves Ed25519..."
   openssl genpkey -algorithm ED25519 -out "${SECRETS_DIR}/ed25519_private.pem" >/dev/null 2>&1
   openssl pkey -in "${SECRETS_DIR}/ed25519_private.pem" -pubout -out "${SECRETS_DIR}/ed25519_public.pem" >/dev/null 2>&1
-  chmod 600 "${SECRETS_DIR}/ed25519_private.pem"
-  chmod 644 "${SECRETS_DIR}/ed25519_public.pem"
-else
-  echo "[2/3] Llaves Ed25519 existentes detectadas en secrets/ (se conservan)."
-  chmod 600 "${SECRETS_DIR}/ed25519_private.pem"
-  chmod 644 "${SECRETS_DIR}/ed25519_public.pem"
 fi
+chmod 600 "${SECRETS_DIR}/ed25519_private.pem"
+chmod 644 "${SECRETS_DIR}/ed25519_public.pem"
 
 if [ "${HOST_UID}" -eq 0 ]; then
   chown -R "${APP_UID}:${APP_GID}" "${SECRETS_DIR}"
 fi
 
-# 3. Generacion de archivo .env seguro (si no existe)
-if [ ! -f "${ENV_FILE}" ]; then
-  echo "[3/3] Generando archivo .env con secretos aleatorios..."
+# 3. Generacion de .env seguro (con claves separadas para AES-256-GCM y Blind Index)
+if [ ! -f "${ENV_FILE}" ] || ! grep -q "ENCRYPTION_KEYS_JSON" "${ENV_FILE}"; then
+  echo "[3/3] Generando archivo .env con secretos criptograficos aleatorios..."
   PG_ADMIN_PASS="$(openssl rand -hex 20)"
   PG_APP_PASS="$(openssl rand -hex 20)"
+  REDIS_PASS="$(openssl rand -hex 20)"
   SECRET_KEY="$(openssl rand -hex 32)"
-  TOTP_ENC_KEY="$(openssl rand -hex 32)"
+  ENC_KEY_V1="$(openssl rand -hex 32)"
+  BLIND_IDX_KEY="$(openssl rand -hex 32)"
   OAUTH_SECRET="$(openssl rand -hex 24)"
 
   cat > "${ENV_FILE}" <<EOF
 APP_ENV=production
+APP_DEBUG=false
 APP_NAME=VeriNIT
-PUBLIC_BASE_URL=https://localhost:8443
-HTTP_PORT=8080
-HTTPS_PORT=8443
+PUBLIC_BASE_URL=https://localhost
+CORS_ALLOWED_ORIGINS=https://localhost
 
 APP_UID=${APP_UID}
 APP_GID=${APP_GID}
+
+MODSEC_RULE_ENGINE=On
 
 POSTGRES_DB=verinit
 POSTGRES_ADMIN_USER=verinit_admin
@@ -86,42 +82,50 @@ POSTGRES_ADMIN_PASSWORD=${PG_ADMIN_PASS}
 APP_DB_USER=verinit_app
 APP_DB_PASSWORD=${PG_APP_PASS}
 
-SECRET_KEY=${SECRET_KEY}
-TOTP_ENCRYPTION_KEY=${TOTP_ENC_KEY}
+REDIS_PASSWORD=${REDIS_PASS}
 
-TLS_CERT_PATH=/app/secrets/tls.crt
-TLS_KEY_PATH=/app/secrets/tls.key
+SECRET_KEY=${SECRET_KEY}
+ACTIVE_ENCRYPTION_KEY_ID=v1
+ENCRYPTION_KEYS_JSON={"v1":"${ENC_KEY_V1}"}
+BLIND_INDEX_KEY=${BLIND_IDX_KEY}
+
 ED25519_PRIVATE_KEY_PATH=/app/secrets/ed25519_private.pem
 ED25519_PUBLIC_KEY_PATH=/app/secrets/ed25519_public.pem
 
 OAUTH_PROVIDER=local_idp
 OAUTH_CLIENT_ID=verinit-local-client
 OAUTH_CLIENT_SECRET=${OAUTH_SECRET}
-OAUTH_REDIRECT_URI=https://localhost:8443/auth/oauth/callback
+OAUTH_REDIRECT_URI=https://localhost/auth/oauth/callback
 
 DEMO_OUTBOX=true
+CAPTCHA_TEST_MODE=false
+CAPTCHA_TEST_TOKEN=verinit-test-captcha-pass
 
-RATE_LIMIT_LOGIN_MAX=5
-RATE_LIMIT_QUERY_MAX=10
-RATE_LIMIT_WINDOW_SECONDS=60
-MAX_REQUEST_BODY_BYTES=524288
+PASSWORD_MIN_LENGTH=12
+ACCESS_TOKEN_TTL_MINUTES=15
 PASSWORD_RESET_TTL_MINUTES=15
-CAPTCHA_TTL_SECONDS=180
 LOCKOUT_MAX_ATTEMPTS=5
+LOCKOUT_IP_MAX_ATTEMPTS=20
 LOCKOUT_MINUTES=15
+RATE_LIMIT_USER_QUERIES_PER_MIN=10
+RATE_LIMIT_IP_PER_MIN=60
+RATE_LIMIT_WINDOW_SECONDS=60
+MAX_REQUEST_BODY_BYTES=1048576
+OUTBOUND_TIMEOUT_SECONDS=10
+OUTBOUND_MAX_CONCURRENT=5
+OUTBOUND_MAX_RESPONSE_BYTES=15728640
+CAPTCHA_TTL_SECONDS=180
+SECURITY_EVENT_ALERT_THRESHOLD=10
+SECURITY_EVENT_ALERT_WINDOW_MINUTES=5
+
+SOURCES_MODE=live
+SOURCE_CACHE_TTL_SECONDS=3600
+SOURCE_MAX_STALE_SECONDS=86400
+OFAC_SYNC_INTERVAL_HOURS=12
 EOF
-  chmod 600 "${ENV_FILE}"
-else
-  echo "[3/3] Archivo .env existente detectado (se conserva sin sobrescribir)."
-  chmod 600 "${ENV_FILE}"
 fi
+chmod 600 "${ENV_FILE}"
 
 echo ""
-echo "[OK] Configuracion completada."
-echo "     - TLS cert:        secrets/tls.crt"
-echo "     - TLS key (600):   secrets/tls.key"
-echo "     - Ed25519 (600):   secrets/ed25519_private.pem"
-echo "     - Ed25519 pub:     secrets/ed25519_public.pem"
-echo "     - Entorno (600):   .env (APP_UID=${APP_UID}, APP_GID=${APP_GID})"
-echo ""
-echo "Siguiente paso: docker compose up -d --build"
+echo "[OK] Inicializacion completada (permisos 600 en .env y llaves privadas)."
+echo "Siguiente paso: make up"

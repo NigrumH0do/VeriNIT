@@ -1,0 +1,17 @@
+=== VeriNIT RNF-04: Verificacion de bloqueo temporal por intentos fallidos ===
+Fecha UTC: 2026-12-06T08:45:43Z
+Alcance: Cuentas temporales de prueba en entorno local VeriNIT
+
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /app
+configfile: pytest.ini
+plugins: asyncio-1.5.0, anyio-4.16.0, platformdirs-4.14.9
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 2 items
+
+tests/security/test_rnf_04_lockout.py::test_rnf04_account_lockout_after_max_attempts_unlocks_after_timeout_and_audits PASSED [ 50%]
+tests/security/test_rnf_04_lockout.py::test_rnf04_ip_lockout_after_20_failures_across_distinct_users_and_audited PASSED [100%]
+
+============================== 2 passed in 3.62s ===============================

@@ -1,0 +1,30 @@
+=== VeriNIT RNF-05: Auditoria de secretos y credenciales en el repositorio ===
+Fecha UTC: 2026-12-06T08:45:43Z
+
+--- 1. Ejecucion de gitleaks (contenedor Docker oficial) ---
+
+--- 2. Verificacion .gitignore y estado de archivos sensibles en git ---
+[OK] .env NO esta rastreado en Git.
+.env
+secrets/
+*.pem
+*.key
+
+--- 3. Busqueda de patrones de claves privadas y tokens en archivos rastreados ---
+[OK] 0 claves privadas o tokens reales encontrados en archivos rastreados.
+
+--- 4. Pruebas automatizadas RNF-05 ---
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /app
+configfile: pytest.ini
+plugins: asyncio-1.5.0, anyio-4.16.0, platformdirs-4.14.9
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 3 items
+
+tests/security/test_rnf_05_secrets.py::test_rnf05_all_user_password_hashes_use_argon2id PASSED [ 33%]
+tests/security/test_rnf_05_secrets.py::test_rnf05_env_is_gitignored PASSED [ 66%]
+tests/security/test_rnf_05_secrets.py::test_rnf05_no_hardcoded_secrets_in_app_code PASSED [100%]
+
+============================== 3 passed in 0.67s ===============================

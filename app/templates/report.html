@@ -1,24 +1,30 @@
 {% extends "base.html" %}
 
-{% block title %}Informe {{ report.nit }}{% endblock %}
+{% block title %}Informe {{ report.nit if report.nit is defined else (payload.get('nit', '') if (payload is defined and payload is mapping) else '') }}{% endblock %}
 
 {% block body_attrs %} data-print-mode="{{ 'true' if print_mode else 'false' }}"{% endblock %}
 
 {% block content %}
-{% set payload = report.payload_json if report.payload_json is mapping else {} %}
-{% set company = payload.get('company', {}) if payload.get('company') is mapping else {} %}
-{% set risk = payload.get('assessment') if payload.get('assessment') is mapping else (payload.get('risk_assessment') if payload.get('risk_assessment') is mapping else {}) %}
-{% set sources = payload.get('sources', []) if payload.get('sources') is iterable else [] %}
-{% set level_lower = (report.risk_level or 'LOW')|lower %}
+{% set r_payload = payload if (payload is defined and payload is mapping) else (report.payload_json if (report.payload_json is defined and report.payload_json is mapping) else {}) %}
+{% set company = r_payload.get('company', {}) if r_payload.get('company') is mapping else {} %}
+{% set assessment = r_payload.get('assessment') if r_payload.get('assessment') is mapping else (r_payload.get('risk_assessment') if r_payload.get('risk_assessment') is mapping else {}) %}
+{% set sources = r_payload.get('sources', []) if r_payload.get('sources') is iterable else [] %}
+{% set alerts = r_payload.get('alerts', []) if r_payload.get('alerts') is iterable else [] %}
+{% set report_nit = company.get('nit') or r_payload.get('nit') or (report.nit if report.nit is defined else '') %}
+{% set report_company_name = company.get('legal_name') or (report.company_name if report.company_name is defined else '') or ('Entidad NIT ' ~ report_nit) %}
+{% set risk_level_raw = assessment.get('risk_level') or (report.risk_level if report.risk_level is defined else 'UNVERIFIED') %}
+{% set level_lower = (risk_level_raw or 'UNVERIFIED')|lower %}
+{% set risk_score_val = assessment.get('risk_score') if assessment.get('risk_score') is not none else (report.risk_score if report.risk_score is defined else 0) %}
+{% set disclaimer_text = r_payload.get('disclaimer') or 'Este informe es de carácter estrictamente informativo, construido a partir de fuentes públicas oficiales y listas abiertas. No constituye una certificación legal, antecedentes judiciales ni calificación crediticia. Tratamiento sujeto a la Ley 1581 de 2012 (Habeas Data).' %}
 
 <!-- Print-only Official Header -->
 <div class="print-only-header">
   <div>
-    <strong>VeriNIT — Certificado de Antecedentes Empresariales</strong><br>
+    <strong>VeriNIT — Informe OSINT de Riesgo Empresarial por NIT</strong><br>
     <span class="mono">ID: {{ report.id }}</span>
   </div>
   <div class="mono tabular">
-    Emitido UTC: {{ report.created_at.strftime('%Y-%m-%d %H:%M:%S') if report.created_at and report.created_at.strftime is defined else report.created_at }}
+    Emitido UTC: {{ r_payload.get('generated_at') or (report.created_at.strftime('%Y-%m-%d %H:%M:%S') if report.created_at and report.created_at.strftime is defined else report.created_at) }}
   </div>
 </div>
 
@@ -33,7 +39,16 @@
   </a>
 
   <div class="report-toolbar-group">
-    <a href="/reports/{{ report.id }}/download" class="btn btn-primary">
+    <a href="/reports/{{ report.id }}/pdf" class="btn btn-primary">
+      <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+        <line x1="12" y1="18" x2="12" y2="12"></line>
+        <polyline points="9 15 12 18 15 15"></polyline>
+      </svg>
+      Exportar PDF
+    </a>
+    <a href="/reports/{{ report.id }}/download" class="btn btn-secondary">
       <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
         <polyline points="7 10 12 15 17 10"></polyline>
@@ -47,9 +62,9 @@
         <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
         <rect x="6" y="14" width="12" height="8"></rect>
       </svg>
-      Imprimir / Guardar PDF
+      Imprimir
     </button>
-    <a href="/verify" class="btn btn-secondary">Verificar en Validador</a>
+    <a href="/verify" class="btn btn-ghost">Verificar en Validador</a>
   </div>
 </div>
 
@@ -59,15 +74,15 @@
     <div class="card-body">
       <div class="report-hero">
         <div>
-          <span class="page-eyebrow">Informe Certificado de Antecedentes</span>
-          <h1 class="report-company-title">{{ company.get('legal_name') or report.company_name }}</h1>
+          <span class="page-eyebrow">Informe OSINT Explicable · Semáforo 🟢🟡🔴⚪</span>
+          <h1 class="report-company-title">{{ report_company_name }}</h1>
           <div class="report-meta-strip">
-            <span><strong>NIT:</strong> <span class="mono">{{ company.get('nit') or report.nit }}</span></span>
+            <span><strong>NIT:</strong> <span class="mono">{{ report_nit }}</span></span>
             <span><strong>ID Informe:</strong> <span class="mono">{{ report.id }}</span></span>
             <span>
               <strong>Emitido:</strong>
               <span class="mono tabular">
-                {{ report.created_at.strftime('%Y-%m-%d %H:%M:%S UTC') if report.created_at and report.created_at.strftime is defined else report.created_at }}
+                {{ r_payload.get('generated_at') or (report.created_at.strftime('%Y-%m-%d %H:%M:%S UTC') if report.created_at and report.created_at.strftime is defined else report.created_at) }}
               </span>
             </span>
           </div>
@@ -79,126 +94,200 @@
               {% if level_lower == 'high' %}
                 <span class="badge badge-lg badge-risk-high">
                   <span class="badge-dot" aria-hidden="true"></span>
-                  Riesgo Alto
+                  🔴 Riesgo Alto
                 </span>
               {% elif level_lower == 'medium' %}
                 <span class="badge badge-lg badge-risk-medium">
                   <span class="badge-dot" aria-hidden="true"></span>
-                  Riesgo Medio
+                  🟡 Riesgo Medio
+                </span>
+              {% elif level_lower == 'unverified' %}
+                <span class="badge badge-lg badge-risk-unverified">
+                  <span class="badge-dot" aria-hidden="true"></span>
+                  ⚪ No Verificado
                 </span>
               {% else %}
                 <span class="badge badge-lg badge-risk-low">
                   <span class="badge-dot" aria-hidden="true"></span>
-                  Riesgo Bajo
+                  🟢 Riesgo Bajo
                 </span>
               {% endif %}
             </div>
             <div class="tabular">
-              <span class="score-number">{{ report.risk_score }}</span>
+              <span class="score-number">{{ risk_score_val }}</span>
               <span class="score-denom">/ 100</span>
             </div>
           </div>
 
           <progress
             max="100"
-            value="{{ report.risk_score }}"
+            value="{{ risk_score_val }}"
             class="risk-progress risk-progress-{{ level_lower }}"
-            aria-label="Puntaje de riesgo {{ report.risk_score }} de 100"
-          >{{ report.risk_score }}%</progress>
+            aria-label="Puntaje de riesgo {{ risk_score_val }} de 100"
+          >{{ risk_score_val }}%</progress>
 
           <div class="score-scale tabular">
-            <span>0–29 · Bajo</span>
-            <span>30–64 · Medio</span>
-            <span>65–100 · Alto</span>
+            <span>🟢 0–29 Bajo</span>
+            <span>🟡 30–64 Medio</span>
+            <span>🔴 65–100 Alto</span>
+            <span>⚪ Incompleto</span>
           </div>
         </div>
       </div>
 
+      {% if assessment.get('incomplete_verification') %}
+        <div class="alert alert-neutral report-callout" role="alert">
+          <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+          <div class="alert-body">
+            <div class="alert-title">⚪ Verificación Incompleta — Política Fail-Secure</div>
+            Una o más fuentes oficiales ({{ assessment.get('sources_unavailable', 0) }} de {{ assessment.get('sources_total', sources|length) }}) estuvieron <strong>no disponibles</strong> o presentaron datos <strong>desactualizados</strong> fuera de su TTL máximo. Conforme a la regla fail-secure (RNF-17), el resultado incompleto se clasifica como <strong>⚪ No Verificado</strong> y <strong>nunca como 🟢 verde</strong> para evitar falsos negativos.
+          </div>
+        </div>
+      {% endif %}
+
+      {% if assessment.get('homonym_warning') %}
+        <div class="alert alert-warning report-callout" role="alert">
+          <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <div class="alert-body">
+            <div class="alert-title">Advertencia Preventiva de Posible Homónimo por Nombre</div>
+            Se detectaron {{ assessment.get('homonym_warnings_count', 1) }} coincidencia(s) únicamente por <strong>razón social / nombre normalizado</strong> (<span class="mono">homonimo_nombre</span>) y <strong>no por NIT exacto</strong>. Este aviso es estrictamente preventivo y requiere validación documental manual antes de atribuir sanciones o restricciones a la entidad.
+          </div>
+        </div>
+      {% endif %}
+
       <div class="meta-grid">
         <div class="meta-item">
           <span class="meta-label">NIT Verificado</span>
-          <span class="meta-value mono">{{ company.get('nit') or report.nit }}</span>
+          <span class="meta-value mono">{{ report_nit }}</span>
         </div>
         <div class="meta-item">
           <span class="meta-label">Sector Económico</span>
-          <span class="meta-value">{{ company.get('sector') or 'No especificado' }}</span>
+          <span class="meta-value">{{ company.get('sector') or 'No reportado en fuentes públicas' }}</span>
         </div>
         <div class="meta-item">
-          <span class="meta-label">Ciudad / Domicilio</span>
-          <span class="meta-value">{{ company.get('city') or 'Colombia' }}</span>
+          <span class="meta-label">Ciudad / Cámara</span>
+          <span class="meta-value">{{ company.get('city') or company.get('camara_comercio') or 'Colombia' }}</span>
         </div>
         <div class="meta-item">
           <span class="meta-label">Estado Mercantil (RUES)</span>
-          <span class="meta-value">{{ company.get('registration_status') or 'Activa' }}</span>
+          <span class="meta-value">{{ company.get('registration_status') or 'No verificado en RUES' }}</span>
         </div>
         <div class="meta-item">
-          <span class="meta-label">Año de Constitución</span>
-          <span class="meta-value tabular">{{ company.get('founded_year') or 'N/D' }}</span>
+          <span class="meta-label">Matrícula / Constitución</span>
+          <span class="meta-value tabular">{{ company.get('matricula') or 'N/D' }} · {{ company.get('founded_year') or 'N/D' }}</span>
         </div>
         <div class="meta-item">
-          <span class="meta-label">Fuentes Consultadas</span>
-          <span class="meta-value tabular">{{ sources|length }} fuentes oficiales simuladas</span>
+          <span class="meta-label">Cobertura de Fuentes</span>
+          <span class="meta-value tabular">
+            {{ assessment.get('sources_verified') if assessment.get('sources_verified') is not none else sources|length }} / {{ assessment.get('sources_total') if assessment.get('sources_total') is not none else sources|length }} fuentes vigentes
+          </span>
         </div>
       </div>
 
-      {% if risk.get('summary') or risk.get('recommendation') %}
+      {% if assessment.get('summary') or assessment.get('recommendation') %}
         <div class="summary-callout">
-          {% if risk.get('summary') %}
+          {% if assessment.get('summary') %}
             <div class="summary-callout-title">Resumen Ejecutivo de Cumplimiento</div>
-            <p class="summary-callout-text">{{ risk.get('summary') }}</p>
+            <p class="summary-callout-text">{{ assessment.get('summary') }}</p>
           {% endif %}
-          {% if risk.get('recommendation') %}
+          {% if assessment.get('recommendation') %}
             <div class="summary-callout-title">Recomendación de Debida Diligencia</div>
-            <p class="summary-callout-text">{{ risk.get('recommendation') }}</p>
+            <p class="summary-callout-text">{{ assessment.get('recommendation') }}</p>
           {% endif %}
         </div>
       {% endif %}
     </div>
   </section>
 
-  <!-- 5 Evaluated Sources Card -->
+  <!-- Table of Evaluated OSINT Sources -->
   <section class="card">
     <div class="card-header">
       <div class="card-header-title">
-        <h2>Detalle de las 5 Fuentes Evaluadas</h2>
+        <h2>Estado de Fuentes Consultadas</h2>
       </div>
-      <span class="badge badge-info tabular">{{ sources|length }} fuentes verificadas</span>
+      <span class="badge badge-info tabular">{{ sources|length }} fuentes evaluadas</span>
     </div>
 
     <div class="table-wrap">
       <table class="data-table">
         <thead>
           <tr>
-            <th>Fuente de Consulta</th>
+            <th>Fuente OSINT</th>
             <th>Estado</th>
-            <th>Hallazgos</th>
-            <th>Peso / Impacto</th>
-            <th>Detalle del Resultado</th>
-            <th>Referencia</th>
+            <th>Hallazgos / Peso</th>
+            <th>Consultado (UTC)</th>
+            <th>Caché</th>
+            <th>Fuente Original</th>
           </tr>
         </thead>
         <tbody>
           {% for s in sources %}
-            {% set st = (s.status or 'OK')|upper %}
+            {% set est = (s.estado or s.status or 'no_disponible')|lower %}
+            {% set src_alerts_cnt = s.findings_count if (s.findings_count is defined and s.findings_count is not none) else (s.alertas|length if (s.alertas is defined and s.alertas is iterable) else 0) %}
             <tr>
-              <td><strong>{{ s.source }}</strong></td>
               <td>
-                {% if st == 'CRITICAL' %}
-                  <span class="badge badge-critical"><span class="badge-dot" aria-hidden="true"></span>CRITICAL</span>
-                {% elif st == 'ALERT' %}
-                  <span class="badge badge-alert"><span class="badge-dot" aria-hidden="true"></span>ALERT</span>
-                {% else %}
-                  <span class="badge badge-ok"><span class="badge-dot" aria-hidden="true"></span>OK</span>
+                <strong>{{ s.fuente or s.source or s.codigo or 'Fuente OSINT' }}</strong>
+                {% if s.detalle_estado or s.detail %}
+                  <span class="table-subtext">{{ s.detalle_estado or s.detail }}</span>
                 {% endif %}
               </td>
-              <td class="mono tabular">{{ s.findings_count }}</td>
-              <td class="mono tabular">{{ s.weight }}</td>
-              <td>{{ s.detail }}</td>
-              <td><span class="hash-chip">{{ s.reference_id }}</span></td>
+              <td>
+                {% if est in ('ok', 'sin_hallazgos') %}
+                  <span class="badge badge-ok">
+                    ✅ Consultada{% if est == 'ok' and src_alerts_cnt > 0 %} (hallazgos){% endif %}
+                  </span>
+                {% elif est == 'desactualizado' %}
+                  <span class="badge badge-desactualizado">
+                    ⚪ Desactualizada
+                  </span>
+                {% elif est == 'no_disponible' %}
+                  <span class="badge badge-no-disponible">
+                    ⚪ No disponible
+                  </span>
+                {% elif est == 'critical' %}
+                  <span class="badge badge-critical"><span class="badge-dot" aria-hidden="true"></span>CRITICAL</span>
+                {% elif est == 'alert' %}
+                  <span class="badge badge-alert"><span class="badge-dot" aria-hidden="true"></span>ALERT</span>
+                {% else %}
+                  <span class="badge badge-no-disponible">⚪ No disponible</span>
+                {% endif %}
+              </td>
+              <td class="mono tabular">
+                {{ src_alerts_cnt }} alerta(s) · +{{ s.weight or 0 }} pts
+              </td>
+              <td class="mono tabular">
+                {{ s.consultado_en or '—' }}
+              </td>
+              <td>
+                {% if s.desde_cache %}
+                  <span class="badge badge-info">En caché</span>
+                {% else %}
+                  <span class="badge badge-neutral">En vivo</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if s.url_fuente and s.url_fuente.startswith(('https://', 'http://')) %}
+                  <a href="{{ s.url_fuente }}" target="_blank" rel="noopener noreferrer" class="source-link">Ver fuente ↗</a>
+                {% elif s.url_fuente %}
+                  <span class="mono">{{ s.url_fuente }}</span>
+                {% elif s.reference_id %}
+                  <span class="hash-chip">{{ s.reference_id }}</span>
+                {% else %}
+                  <span class="text-muted">—</span>
+                {% endif %}
+              </td>
             </tr>
           {% else %}
             <tr>
-              <td colspan="6">No se registraron fuentes en este informe.</td>
+              <td colspan="6">No se registraron fuentes consultadas en este informe.</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -206,7 +295,106 @@
     </div>
   </section>
 
-  <!-- Cryptographic Seal Card (RNF-10) -->
+  <!-- Collapsible Explainable Alerts Section -->
+  <section class="card">
+    <details class="explain-details"{% if alerts %} open{% endif %}>
+      <summary class="explain-details-summary">
+        <div class="card-header-title">
+          <svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+          <h2>Alertas y Explicabilidad de Reglas</h2>
+        </div>
+        <div class="alert-record-badges">
+          <span class="badge {{ 'badge-risk-high' if level_lower == 'high' else ('badge-risk-medium' if alerts else 'badge-neutral') }} tabular">
+            {{ alerts|length }} alerta(s)
+          </span>
+          <span class="badge badge-neutral">Desplegar / Contraer</span>
+        </div>
+      </summary>
+
+      <div class="explain-details-body">
+        {% if alerts %}
+          <div class="alert-records-list">
+            {% for alert in alerts %}
+              {% set sev = (alert.severidad or 'LOW')|upper %}
+              {% set match_type = (alert.coincidencia_tipo or 'exacta_nit')|lower %}
+              {% set is_homonym = (match_type == 'homonimo_nombre') %}
+              <article class="alert-record{% if is_homonym %} alert-record-homonym{% elif sev == 'HIGH' %} alert-record-high{% elif sev == 'MEDIUM' %} alert-record-medium{% endif %}">
+                <div class="alert-record-head">
+                  <div class="alert-record-title">
+                    {% if sev == 'HIGH' %}
+                      <span class="badge badge-risk-high"><span class="badge-dot" aria-hidden="true"></span>HIGH</span>
+                    {% elif sev == 'MEDIUM' %}
+                      <span class="badge badge-risk-medium"><span class="badge-dot" aria-hidden="true"></span>MEDIUM</span>
+                    {% else %}
+                      <span class="badge badge-info"><span class="badge-dot" aria-hidden="true"></span>LOW</span>
+                    {% endif %}
+                    <span>{{ alert.titulo or 'Alerta OSINT' }}</span>
+                  </div>
+                  <div class="alert-record-badges">
+                    {% if is_homonym %}
+                      <span class="badge badge-homonym">Posible homónimo (nombre)</span>
+                    {% else %}
+                      <span class="badge badge-neutral">Coincidencia exacta NIT</span>
+                    {% endif %}
+                    <span class="hash-chip tabular">+{{ alert.puntaje or 0 }} pts</span>
+                  </div>
+                </div>
+
+                <div class="alert-record-meta">
+                  <span><strong>Fuente:</strong> {{ alert.fuente or 'N/D' }}</span>
+                  <span><strong>Regla:</strong> <code class="hash-chip">{{ alert.regla_id or 'N/D' }}</code></span>
+                  <span><strong>Coincidencia:</strong> <code class="mono">{{ alert.coincidencia_tipo or 'exacta_nit' }}</code></span>
+                  <span><strong>Fecha evento:</strong> <span class="mono tabular">{{ alert.fecha_evento or 'No reportada' }}</span></span>
+                  <span><strong>Consultado:</strong> <span class="mono tabular">{{ alert.consultado_en or '—' }}</span></span>
+                  {% if alert.referencia %}
+                    <span><strong>Ref:</strong> <span class="hash-chip">{{ alert.referencia }}</span></span>
+                  {% endif %}
+                </div>
+
+                {% if alert.detalle %}
+                  <p class="alert-record-detail">{{ alert.detalle }}</p>
+                {% endif %}
+
+                {% if alert.url_fuente %}
+                  <div class="alert-record-footer">
+                    <strong>Enlace oficial:</strong>
+                    {% if alert.url_fuente.startswith(('https://', 'http://')) %}
+                      <a href="{{ alert.url_fuente }}" target="_blank" rel="noopener noreferrer" class="source-link">{{ alert.url_fuente }}</a>
+                    {% else %}
+                      <span class="mono">{{ alert.url_fuente }}</span>
+                    {% endif %}
+                  </div>
+                {% endif %}
+              </article>
+            {% endfor %}
+          </div>
+        {% else %}
+          <div class="empty-state">
+            <div class="empty-state-title">
+              {% if assessment.get('incomplete_verification') %}
+                Sin alertas en las fuentes disponibles (verificación incompleta)
+              {% else %}
+                Sin alertas registradas en las fuentes verificadas
+              {% endif %}
+            </div>
+            <p>
+              {% if assessment.get('incomplete_verification') %}
+                No se hallaron coincidencias en las fuentes que respondieron, pero el informe permanece en estado ⚪ No Verificado hasta que todas las fuentes estén disponibles y vigentes.
+              {% else %}
+                Todas las fuentes consultadas respondieron con datos vigentes y no dispararon reglas de riesgo.
+              {% endif %}
+            </p>
+          </div>
+        {% endif %}
+      </div>
+    </details>
+  </section>
+
+  <!-- Cryptographic Seal Card (RNF-16) -->
   <section class="card">
     <div class="card-header">
       <div class="card-header-title">
@@ -214,7 +402,7 @@
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
           <path d="M9 12l2 2 4-4"></path>
         </svg>
-        <h2>Sello de Integridad y Autenticidad Criptográfica (RNF-10)</h2>
+        <h2>Sello de Integridad y Autenticidad Criptográfica (RNF-16)</h2>
       </div>
       <span class="badge badge-success">Firmado con Ed25519</span>
     </div>
@@ -242,18 +430,38 @@
         </div>
       </div>
 
-      <details class="json-details no-print">
-        <summary class="json-details-summary">
-          <span>Ver sobre JSON firmado completo (para validación o auditoría)</span>
-          <span class="badge badge-neutral">JSON verificable</span>
-        </summary>
-        <div class="json-details-body">
-          <div class="json-toolbar">
-            <button type="button" class="btn btn-secondary btn-sm" data-action="copy-json">Copiar JSON</button>
+      {% if envelope_json %}
+        <details class="json-details no-print">
+          <summary class="json-details-summary">
+            <span>Ver sobre JSON firmado completo (para validación o auditoría)</span>
+            <span class="badge badge-neutral">JSON verificable</span>
+          </summary>
+          <div class="json-details-body">
+            <div class="json-toolbar">
+              <button type="button" class="btn btn-secondary btn-sm" data-action="copy-json">Copiar JSON</button>
+            </div>
+            <pre id="signed-json-content" class="code-block">{{ envelope_json }}</pre>
           </div>
-          <pre id="signed-json-content" class="code-block">{{ envelope_json }}</pre>
-        </div>
-      </details>
+        </details>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Legal Disclaimer Card (Ley 1581 de 2012 - Habeas Data) -->
+  <section class="card legal-disclaimer-card" aria-label="Aviso legal y protección de datos">
+    <div class="card-header">
+      <div class="card-header-title">
+        <svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+        <h2>Aviso Legal y Tratamiento de Datos</h2>
+      </div>
+      <span class="badge badge-info">Carácter Informativo · Ley 1581 de 2012 (Habeas Data)</span>
+    </div>
+    <div class="card-body card-body-compact">
+      <p class="legal-disclaimer-text">{{ disclaimer_text }}</p>
     </div>
   </section>
 </div>

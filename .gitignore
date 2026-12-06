@@ -1,9 +1,11 @@
-# Secrets and local environment (never commit private keys or .env)
+# Secretos y configuracion local (RNF-05: prohibido versionar)
 .env
 secrets/
+backups/
 *.pem
 *.key
 *.crt
+*.enc
 
 # Python
 __pycache__/
@@ -13,7 +15,8 @@ __pycache__/
 .venv/
 venv/
 
-# Reports / transient outputs
-reports/security_report.md
-lab/evidence_*.txt
+# Artefactos temporales
 .DS_Store
+*.log
+!evidence/*.log
+/tmp/

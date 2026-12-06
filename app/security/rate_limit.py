@@ -1,130 +1,106 @@
-"""Limitador de tasa por ventana deslizante y control de intentos fallidos (RNF-08)."""
+"""Rate limiting distribuido con ventana deslizante en Redis Sorted Sets (RNF-08)."""
 
-from collections import deque
-import math
-import threading
-import time
+from __future__ import annotations
 
-from app.config import get_settings
+import logging
+import secrets
 
-_MAX_TRACKED_KEYS = 20000
+from app.auth.tokens import auth_clock
+from app.core.redis_client import get_redis
+
+logger = logging.getLogger("verinit.security.rate_limit")
+
+_RL_PREFIX = "rl:"
+
+# Script Lua atomico en Redis: poda ventana, valida limite, inserta evento y actualiza TTL.
+_SLIDING_WINDOW_LUA = """
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local member = ARGV[4]
+local window_start = now - window
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', window_start)
+local count = redis.call('ZCARD', key)
+if count >= limit then
+    local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+    local retry_after = math.ceil(window)
+    if oldest and #oldest >= 2 then
+        retry_after = math.ceil((tonumber(oldest[2]) + window) - now)
+        if retry_after < 1 then
+            retry_after = 1
+        end
+    end
+    return {0, retry_after}
+end
+
+redis.call('ZADD', key, now, member)
+local ttl = math.ceil(window) + 5
+if ttl < 1 then
+    ttl = 1
+end
+redis.call('EXPIRE', key, ttl)
+return {1, 0}
+"""
+
+
+def check_rate_limit(
+    bucket: str,
+    key: str,
+    limit: int,
+    window_seconds: int,
+) -> tuple[bool, int]:
+    """Aplica rate limiting por ventana deslizante en Redis y retorna `(allowed, retry_after_seconds)`."""
+    safe_limit = max(0, int(limit))
+    safe_window = max(1, int(window_seconds))
+    if safe_limit == 0:
+        return False, safe_window
+
+    redis_key = f"{_RL_PREFIX}{bucket}:{key}"
+    now = auth_clock.now().timestamp()
+    member = f"{now:.6f}:{secrets.token_hex(6)}"
+
+    try:
+        result = get_redis().eval(
+            _SLIDING_WINDOW_LUA,
+            1,
+            redis_key,
+            f"{now:.6f}",
+            str(safe_window),
+            str(safe_limit),
+            member,
+        )
+        allowed = bool(int(result[0]))
+        retry_after = int(result[1])
+        return allowed, max(0, retry_after)
+    except Exception as exc:
+        logger.error(
+            "Error al evaluar rate limit en Redis (fail-secure): %s",
+            exc.__class__.__name__,
+        )
+        return False, safe_window
+
+
+def reset_rate_limits_for_testing() -> None:
+    """Elimina todas las llaves `rl:*` en Redis para aislar casos de prueba."""
+    try:
+        r = get_redis()
+        keys = list(r.scan_iter(match=f"{_RL_PREFIX}*"))
+        if keys:
+            r.delete(*keys)
+    except Exception as exc:
+        logger.warning("No se pudo limpiar llaves de rate limit en Redis: %s", exc.__class__.__name__)
 
 
 class RateLimiter:
-    """Limitador de tasa en memoria con ventana deslizante seguro para hilos."""
+    """Fachada orientada a objetos sobre `check_rate_limit` y `reset_rate_limits_for_testing`."""
 
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._buckets: dict[tuple[str, str], deque[float]] = {}
-        self._failed_by_ip: dict[str, deque[float]] = {}
-        self._failed_by_email: dict[str, deque[float]] = {}
-
-    @staticmethod
-    def _prune(dq: deque[float], cutoff: float) -> None:
-        while dq and dq[0] <= cutoff:
-            dq.popleft()
-
-    def _evict_if_oversized(self, store: dict, cutoff: float) -> None:
-        if len(store) <= _MAX_TRACKED_KEYS:
-            return
-        stale_keys = [k for k, dq in store.items() if not dq or dq[-1] <= cutoff]
-        for k in stale_keys:
-            store.pop(k, None)
-
-    def check(
-        self,
-        bucket: str,
-        key: str,
-        limit: int,
-        window_seconds: int,
-    ) -> tuple[bool, int]:
-        """Evalua si una peticion entra en la cuota de la ventana deslizante."""
-        now = time.monotonic()
-        cutoff = now - window_seconds
-        composite_key = (bucket, key)
-
-        with self._lock:
-            self._evict_if_oversized(self._buckets, cutoff)
-            dq = self._buckets.get(composite_key)
-            if dq is None:
-                dq = deque()
-                self._buckets[composite_key] = dq
-            else:
-                self._prune(dq, cutoff)
-
-            if len(dq) >= limit:
-                if dq:
-                    remaining = window_seconds - (now - dq[0])
-                    retry_after = max(1, math.ceil(remaining))
-                else:
-                    retry_after = max(1, int(window_seconds))
-                return False, retry_after
-
-            dq.append(now)
-            return True, 0
-
-    def _failed_window_seconds(self) -> int:
-        return max(60, int(get_settings().lockout_minutes) * 60)
-
-    def record_failed_login(self, ip: str, email: str) -> int:
-        """Registra un intento fallido por IP y correo en ventana de 15 minutos."""
-        now = time.monotonic()
-        cutoff = now - self._failed_window_seconds()
-        norm_email = email.strip().lower()
-
-        with self._lock:
-            self._evict_if_oversized(self._failed_by_ip, cutoff)
-            self._evict_if_oversized(self._failed_by_email, cutoff)
-
-            ip_dq = self._failed_by_ip.setdefault(ip, deque())
-            self._prune(ip_dq, cutoff)
-            ip_dq.append(now)
-
-            email_dq = self._failed_by_email.setdefault(norm_email, deque())
-            self._prune(email_dq, cutoff)
-            email_dq.append(now)
-
-            return max(len(ip_dq), len(email_dq))
-
-    def get_failed_login_count(self, ip: str, email: str | None = None) -> int:
-        """Retorna el maximo de intentos fallidos recientes para la IP y/o correo."""
-        now = time.monotonic()
-        cutoff = now - self._failed_window_seconds()
-
-        with self._lock:
-            ip_count = 0
-            ip_dq = self._failed_by_ip.get(ip)
-            if ip_dq is not None:
-                self._prune(ip_dq, cutoff)
-                ip_count = len(ip_dq)
-                if not ip_dq:
-                    self._failed_by_ip.pop(ip, None)
-
-            email_count = 0
-            if email:
-                norm_email = email.strip().lower()
-                email_dq = self._failed_by_email.get(norm_email)
-                if email_dq is not None:
-                    self._prune(email_dq, cutoff)
-                    email_count = len(email_dq)
-                    if not email_dq:
-                        self._failed_by_email.pop(norm_email, None)
-
-            return max(ip_count, email_count)
-
-    def clear_failed_logins(self, ip: str, email: str) -> None:
-        """Limpia el contador de fallos tras un inicio de sesion exitoso."""
-        norm_email = email.strip().lower()
-        with self._lock:
-            self._failed_by_ip.pop(ip, None)
-            self._failed_by_email.pop(norm_email, None)
+    def check(self, bucket: str, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
+        return check_rate_limit(bucket, key, limit, window_seconds)
 
     def reset(self) -> None:
-        """Reinicia todos los contadores en memoria (util para pruebas)."""
-        with self._lock:
-            self._buckets.clear()
-            self._failed_by_ip.clear()
-            self._failed_by_email.clear()
+        reset_rate_limits_for_testing()
 
 
 rate_limiter = RateLimiter()

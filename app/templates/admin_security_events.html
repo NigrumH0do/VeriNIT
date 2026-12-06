@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+
+{% block title %}Alertas SIEM y Eventos de Seguridad{% endblock %}
+
+{% block content %}
+{% set ev_list = events if (events is defined and events) else [] %}
+{% set flagged_list = flagged_ips if (flagged_ips is defined and flagged_ips) else [] %}
+{% set triggered_count = ev_list | selectattr('alert_triggered') | list | length %}
+{% set waf_ssrf_count = ev_list | selectattr('event_type', 'in', ['WAF_BLOCKED', 'SSRF_BLOCKED']) | list | length %}
+
+<div class="section-stack">
+  <div class="page-header">
+    <div class="page-header-text">
+      <span class="page-eyebrow">Administración · Detección de Intrusiones SIEM (RNF-15, RNF-19)</span>
+      <h1>Eventos de Seguridad y Alertas de Intrusión</h1>
+      <p class="page-subtitle">Monitoreo centralizado de bloqueos SSRF, fuerza bruta, ráfagas 429 y rechazos del WAF ModSecurity con regla de correlación (&gt;10 eventos en 5 minutos).</p>
+    </div>
+    <div class="page-header-actions">
+      <a href="/admin/audit" class="btn btn-secondary">Ver Auditoría SHA-256</a>
+      <form method="post" action="/admin/security-events/sync-waf" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-primary btn-lg">
+          <svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <polyline points="1 20 1 14 7 14"></polyline>
+            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+          </svg>
+          Sincronizar Logs WAF (ModSecurity)
+        </button>
+      </form>
+    </div>
+  </div>
+
+  {% if waf_ingested is defined and waf_ingested is not none %}
+    <div class="alert {{ 'alert-warning' if waf_ingested > 0 else 'alert-info' }}" role="status" aria-live="polite">
+      <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        <path d="M9 12l2 2 4-4"></path>
+      </svg>
+      <div class="alert-body">
+        {% if waf_ingested > 0 %}
+          <div class="alert-title">Sincronización WAF completada: {{ waf_ingested }} evento(s) nuevo(s)</div>
+          Se ingirieron <strong class="tabular">{{ waf_ingested }}</strong> rechazo(s) HTTP 403 desde el log de auditoría de ModSecurity como eventos <code class="mono">WAF_BLOCKED</code>.
+        {% else %}
+          <div class="alert-title">Sincronización WAF completada sin nuevos bloqueos</div>
+          No se encontraron nuevas entradas HTTP 403 pendientes en el log de auditoría de ModSecurity.
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+
+  <!-- SIEM KPI Summary -->
+  <section class="kpi-grid-4" aria-label="Resumen de eventos de seguridad">
+    <article class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">Eventos Registrados</span>
+        <span class="badge badge-info">SIEM</span>
+      </div>
+      <div class="kpi-value tabular">{{ ev_list|length }}</div>
+      <span class="kpi-caption">Tabla security_events</span>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">IPs en Alerta</span>
+        <span class="badge {{ 'badge-critical' if flagged_list else 'badge-success' }}">
+          <span class="badge-dot" aria-hidden="true"></span>&gt;10 / 5 min
+        </span>
+      </div>
+      <div class="kpi-value {{ 'kpi-value-high' if flagged_list else 'kpi-value-low' }} tabular">{{ flagged_list|length }}</div>
+      <span class="kpi-caption">Ventana deslizante de intrusión</span>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">Alertas Disparadas</span>
+        <span class="badge badge-risk-high"><span class="badge-dot" aria-hidden="true"></span>CRITICAL</span>
+      </div>
+      <div class="kpi-value kpi-value-high tabular">{{ triggered_count }}</div>
+      <span class="kpi-caption">Eventos que excedieron el umbral</span>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-top">
+        <span class="kpi-label">Bloqueos WAF / SSRF</span>
+        <span class="badge badge-alert"><span class="badge-dot" aria-hidden="true"></span>Borde / Egress</span>
+      </div>
+      <div class="kpi-value kpi-value-medium tabular">{{ waf_ssrf_count }}</div>
+      <span class="kpi-caption">WAF_BLOCKED + SSRF_BLOCKED</span>
+    </article>
+  </section>
+
+  <!-- Flagged IPs Card (>10 events in 5 min) -->
+  <section class="card{% if flagged_list %} flagged-ip-card{% endif %}">
+    <div class="card-header">
+      <div class="card-header-title">
+        <svg class="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+          <line x1="12" y1="9" x2="12" y2="13"></line>
+          <line x1="12" y1="17" x2="12.01" y2="17"></line>
+        </svg>
+        <h2>IPs en Alerta (&gt;10 eventos en 5 min)</h2>
+      </div>
+      {% if flagged_list %}
+        <span class="badge badge-critical tabular">
+          <span class="badge-dot" aria-hidden="true"></span>{{ flagged_list|length }} IP(s) marcada(s)
+        </span>
+      {% else %}
+        <span class="badge badge-success">
+          <span class="badge-dot" aria-hidden="true"></span>Sin alertas activas
+        </span>
+      {% endif %}
+    </div>
+
+    {% if flagged_list %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Dirección IP</th>
+              <th>Eventos en 5 min</th>
+              <th>Alertas Disparadas</th>
+              <th>Último Evento (UTC)</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in flagged_list %}
+              {% set last_ts = item.latest_at if (item.latest_at is defined and item.latest_at) else (item.last_seen if item.last_seen is defined else none) %}
+              <tr class="row-alert">
+                <td class="mono"><strong>{{ item.ip_address }}</strong></td>
+                <td class="mono tabular"><strong>{{ item.event_count }}</strong> eventos</td>
+                <td class="mono tabular">{{ item.alerts_count if (item.alerts_count is defined and item.alerts_count is not none) else '—' }}</td>
+                <td class="mono tabular">
+                  {{ last_ts.strftime('%Y-%m-%d %H:%M:%S') if (last_ts and last_ts.strftime is defined) else (last_ts or '—') }}
+                </td>
+                <td>
+                  <span class="badge badge-critical">
+                    <span class="badge-dot" aria-hidden="true"></span>INTRUSIÓN DETECTADA
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-state-title">Sin direcciones IP en alerta activa</div>
+        <p>Ninguna IP ha superado el umbral de 10 eventos de seguridad dentro de la ventana de 5 minutos (RNF-15).</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <!-- Full Security Events Table -->
+  <section class="card">
+    <div class="card-header">
+      <div class="card-header-title">
+        <h2>Registro de Eventos de Seguridad (security_events)</h2>
+        <span class="badge badge-neutral tabular">{{ ev_list|length }} eventos</span>
+      </div>
+      <span class="badge badge-info">Solo lectura · Rol Admin</span>
+    </div>
+
+    {% if ev_list %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>#ID</th>
+              <th>Timestamp (UTC)</th>
+              <th>Tipo</th>
+              <th>Severidad</th>
+              <th>IP</th>
+              <th>Ruta</th>
+              <th>Alerta Disparada</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for ev in ev_list %}
+              {% set sev = (ev.severity or 'MEDIUM')|upper %}
+              {% set ev_type = (ev.event_type or 'SECURITY_EVENT')|upper %}
+              <tr{% if ev.alert_triggered %} class="row-alert"{% endif %}>
+                <td class="mono tabular"><strong>#{{ ev.id }}</strong></td>
+                <td class="mono tabular">
+                  {{ ev.created_at.strftime('%Y-%m-%d %H:%M:%S') if (ev.created_at and ev.created_at.strftime is defined) else (ev.created_at or '—') }}
+                </td>
+                <td>
+                  {% if ev_type in ('SSRF_BLOCKED', 'WAF_BLOCKED') %}
+                    <span class="badge badge-critical mono">{{ ev_type }}</span>
+                  {% elif ev_type in ('ACCOUNT_LOCKED', 'IP_LOCKED') %}
+                    <span class="badge badge-alert mono">{{ ev_type }}</span>
+                  {% elif ev_type == 'RATE_LIMIT_EXCEEDED' %}
+                    <span class="badge badge-risk-medium mono">{{ ev_type }}</span>
+                  {% else %}
+                    <span class="badge-event-type">{{ ev_type }}</span>
+                  {% endif %}
+                </td>
+                <td>
+                  {% if sev == 'CRITICAL' %}
+                    <span class="badge badge-critical"><span class="badge-dot" aria-hidden="true"></span>CRITICAL</span>
+                  {% elif sev == 'HIGH' %}
+                    <span class="badge badge-risk-high"><span class="badge-dot" aria-hidden="true"></span>HIGH</span>
+                  {% elif sev == 'MEDIUM' %}
+                    <span class="badge badge-risk-medium"><span class="badge-dot" aria-hidden="true"></span>MEDIUM</span>
+                  {% else %}
+                    <span class="badge badge-info"><span class="badge-dot" aria-hidden="true"></span>LOW</span>
+                  {% endif %}
+                </td>
+                <td>
+                  <span class="mono tabular"><strong>{{ ev.ip_address }}</strong></span>
+                  {% if ev.actor_email %}
+                    <span class="table-subtext mono">{{ ev.actor_email }}</span>
+                  {% endif %}
+                </td>
+                <td class="mono">{{ ev.path or '—' }}</td>
+                <td>
+                  {% if ev.alert_triggered %}
+                    <span class="badge badge-critical">
+                      <span class="badge-dot" aria-hidden="true"></span>ALERTA
+                    </span>
+                  {% else %}
+                    <span class="badge badge-neutral">No</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <div class="empty-state">
+        <div class="empty-state-title">No hay eventos de seguridad registrados</div>
+        <p>Los bloqueos SSRF, bloqueos por fuerza bruta, excesos de rate limit (429) y rechazos del WAF aparecerán automáticamente en este panel.</p>
+      </div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

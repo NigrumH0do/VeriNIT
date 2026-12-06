@@ -1,0 +1,32 @@
+=== VeriNIT RNF-18: Escaneo local de puertos y segmentacion de red ===
+Fecha UTC: 2026-12-06T08:45:43Z
+Objetivo: 127.0.0.1 (entorno local Docker)
+
+--- 1. Estado y puertos publicados en docker compose ps ---
+NAME            IMAGE                COMMAND                  SERVICE   CREATED          STATUS                           PORTS
+verinit-app     verinit-app          "uvicorn app.main:ap…"   app       10 seconds ago   Up 7 seconds (healthy)           8000/tcp
+verinit-db      postgres:16-alpine   "docker-entrypoint.s…"   db        40 minutes ago   Up 40 minutes (healthy)          5432/tcp
+verinit-nginx   verinit-nginx        "/docker-entrypoint.…"   nginx     9 seconds ago    Up 1 second (health: starting)   0.0.0.0:80->8080/tcp, [::]:80->8080/tcp, 0.0.0.0:443->8443/tcp, [::]:443->8443/tcp
+verinit-redis   redis:7-alpine       "docker-entrypoint.s…"   redis     40 minutes ago   Up 40 minutes (healthy)          6379/tcp
+
+--- 2. Verificacion de puertos TCP en 127.0.0.1 (80,443,5432,6379,8000,8080,8443) ---
+Starting Nmap 7.94SVN ( https://nmap.org ) at 2026-12-06 08:45 UTC
+Nmap scan report for localhost (127.0.0.1)
+Host is up (0.00022s latency).
+
+PORT     STATE  SERVICE
+80/tcp   open   http
+443/tcp  open   https
+5432/tcp closed postgresql
+6379/tcp closed redis
+8000/tcp closed http-alt
+8080/tcp closed http-proxy
+8443/tcp closed https-alt
+
+Nmap done: 1 IP address (1 host up) scanned in 0.04 seconds
+
+--- 3. Prueba de aislamiento de redes Docker (edge vs data internal:true) ---
+nginx -> db:5432: PASS (bloqueado/aislado: nginx solo esta en red edge)
+nginx -> redis:6379: PASS (bloqueado/aislado: nginx solo esta en red edge)
+db -> 1.1.1.1:443 (salida a internet): PASS (sin salida a internet: red data internal=true)
+redis -> 1.1.1.1:443 (salida a internet): PASS (sin salida a internet: red data internal=true)

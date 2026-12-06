@@ -1,9 +1,10 @@
 -- =============================================================================
--- VeriNIT - Inicializacion segura de PostgreSQL 16 (RNF-02, RNF-09, Seccion 4)
+-- VeriNIT - Esquema PostgreSQL 16 (PLAN.md: RNF-07, RNF-15, RNF-16, RNF-21, RNF-23)
 -- =============================================================================
--- Ejecutado con el usuario administrador solo durante la creacion del cluster.
--- La aplicacion se conecta exclusivamente como el rol de minimo privilegio
--- `verinit_app` (sin SUPERUSER, sin CREATEDB, sin CREATEROLE, sin DDL).
+-- La aplicacion opera exclusivamente con `verinit_app` (minimo privilegio).
+-- Todos los datos sensibles en reposo (secreto TOTP, NIT consultado en informes
+-- y auditoria, informe completo) se guardan cifrados con AES-256-GCM + AAD y
+-- busqueda por blind index HMAC-SHA256.
 
 \getenv app_db_pass APP_DB_PASSWORD
 
@@ -14,12 +15,11 @@ SELECT format(
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'verinit_app')
 \gexec
 
--- Endurecer esquema public
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO verinit_app;
 
 -- =============================================================================
--- Tablas de la aplicacion
+-- Usuarios y sesiones
 -- =============================================================================
 
 CREATE TABLE IF NOT EXISTS users (
@@ -29,82 +29,17 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     role VARCHAR(20) NOT NULL DEFAULT 'user' CHECK (role IN ('user', 'admin')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    totp_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-    totp_secret_encrypted TEXT,
+    totp_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    totp_secret_encrypted TEXT NOT NULL,
     totp_pending_secret_encrypted TEXT,
     totp_last_timestep BIGINT,
     backup_codes_hashes JSONB NOT NULL DEFAULT '[]'::jsonb,
-    failed_login_attempts INTEGER NOT NULL DEFAULT 0,
-    locked_until TIMESTAMPTZ,
+    last_login_ip VARCHAR(64),
     oauth_provider VARCHAR(32),
     oauth_subject VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-
-CREATE TABLE IF NOT EXISTS sessions (
-    id UUID PRIMARY KEY,
-    token_hash CHAR(64) NOT NULL UNIQUE,
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    csrf_token CHAR(64) NOT NULL,
-    status VARCHAR(20) NOT NULL CHECK (status IN ('pending_2fa', 'active')),
-    ip_address VARCHAR(64),
-    user_agent VARCHAR(255),
-    expires_at TIMESTAMPTZ NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
-CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
-
-CREATE TABLE IF NOT EXISTS companies (
-    nit VARCHAR(20) PRIMARY KEY,
-    legal_name VARCHAR(255) NOT NULL,
-    sector VARCHAR(120) NOT NULL,
-    city VARCHAR(100) NOT NULL,
-    registration_status VARCHAR(60) NOT NULL,
-    founded_year INTEGER NOT NULL,
-    risk_score INTEGER NOT NULL CHECK (risk_score >= 0 AND risk_score <= 100),
-    risk_level VARCHAR(16) NOT NULL CHECK (risk_level IN ('LOW', 'MEDIUM', 'HIGH')),
-    summary TEXT NOT NULL,
-    sources_json JSONB NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS reports (
-    id UUID PRIMARY KEY,
-    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    nit VARCHAR(20) NOT NULL,
-    company_name VARCHAR(255) NOT NULL,
-    risk_score INTEGER NOT NULL CHECK (risk_score >= 0 AND risk_score <= 100),
-    risk_level VARCHAR(16) NOT NULL CHECK (risk_level IN ('LOW', 'MEDIUM', 'HIGH')),
-    payload_json JSONB NOT NULL,
-    canonical_payload TEXT NOT NULL,
-    payload_sha256 CHAR(64) NOT NULL,
-    signature_b64 TEXT NOT NULL,
-    public_key_fingerprint CHAR(64) NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-CREATE INDEX IF NOT EXISTS idx_reports_owner_id ON reports(owner_id);
-CREATE INDEX IF NOT EXISTS idx_reports_nit ON reports(nit);
-
--- Tabla inmutable de auditoria con encadenamiento SHA-256 (RNF-02)
--- Intencionalmente sin ON DELETE CASCADE para impedir borrado en cascada.
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id BIGSERIAL PRIMARY KEY,
-    event_timestamp VARCHAR(40) NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    user_id UUID,
-    actor_email VARCHAR(255),
-    ip_address VARCHAR(64) NOT NULL,
-    action VARCHAR(64) NOT NULL,
-    resource VARCHAR(255),
-    outcome VARCHAR(16) NOT NULL CHECK (outcome IN ('SUCCESS', 'FAILURE', 'DENIED')),
-    details JSONB NOT NULL DEFAULT '{}'::jsonb,
-    prev_hash CHAR(64) NOT NULL,
-    entry_hash CHAR(64) NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
-CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
 
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
     id UUID PRIMARY KEY,
@@ -115,6 +50,134 @@ CREATE TABLE IF NOT EXISTS password_reset_tokens (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_pwd_reset_user_id ON password_reset_tokens(user_id);
+
+-- =============================================================================
+-- Informes cifrados en reposo (RNF-23) + blind index por NIT
+-- Cero NITs ni informes en texto plano en la BD
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS reports (
+    id UUID PRIMARY KEY,
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    nit_blind_index CHAR(64) NOT NULL,
+    nit_encrypted TEXT NOT NULL,
+    company_name_encrypted TEXT NOT NULL,
+    payload_encrypted TEXT NOT NULL,
+    encryption_key_id VARCHAR(32) NOT NULL DEFAULT 'v1',
+    risk_score INTEGER NOT NULL CHECK (risk_score >= 0 AND risk_score <= 100),
+    risk_level VARCHAR(16) NOT NULL CHECK (risk_level IN ('LOW', 'MEDIUM', 'HIGH', 'UNVERIFIED')),
+    payload_sha256 CHAR(64) NOT NULL,
+    signature_b64 TEXT NOT NULL,
+    public_key_fingerprint CHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_reports_owner_id ON reports(owner_id);
+CREATE INDEX IF NOT EXISTS idx_reports_nit_blind_index ON reports(nit_blind_index);
+
+-- Trabajos de consulta en segundo plano (polling asincrono)
+CREATE TABLE IF NOT EXISTS query_jobs (
+    id UUID PRIMARY KEY,
+    owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    nit_blind_index CHAR(64) NOT NULL,
+    nit_encrypted TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL CHECK (status IN ('pending', 'running', 'completed', 'failed')),
+    report_id UUID REFERENCES reports(id) ON DELETE SET NULL,
+    error_message VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_query_jobs_owner_id ON query_jobs(owner_id);
+
+-- =============================================================================
+-- Auditoria append-only con encadenamiento SHA-256 y NIT cifrado (RNF-07, RNF-16, RNF-23)
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGSERIAL PRIMARY KEY,
+    event_id UUID NOT NULL UNIQUE,
+    event_timestamp VARCHAR(40) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    user_id UUID,
+    actor_email VARCHAR(255),
+    ip_address VARCHAR(64) NOT NULL,
+    action VARCHAR(64) NOT NULL,
+    resource VARCHAR(255),
+    nit_blind_index CHAR(64),
+    nit_encrypted TEXT,
+    outcome VARCHAR(16) NOT NULL CHECK (outcome IN ('SUCCESS', 'FAILURE', 'DENIED')),
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    prev_hash CHAR(64) NOT NULL,
+    entry_hash CHAR(64) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_action ON audit_logs(action);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_nit_blind_index ON audit_logs(nit_blind_index);
+
+-- =============================================================================
+-- Deteccion de intrusion y avisos a actores (RNF-15, RNF-21)
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS security_events (
+    id BIGSERIAL PRIMARY KEY,
+    event_type VARCHAR(64) NOT NULL,
+    severity VARCHAR(16) NOT NULL CHECK (severity IN ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')),
+    ip_address VARCHAR(64) NOT NULL,
+    user_id UUID,
+    actor_email VARCHAR(255),
+    path VARCHAR(255),
+    details JSONB NOT NULL DEFAULT '{}'::jsonb,
+    alert_triggered BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_security_events_ip_time ON security_events(ip_address, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_security_events_type ON security_events(event_type);
+
+CREATE TABLE IF NOT EXISTS user_notifications (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    event_type VARCHAR(64) NOT NULL,
+    severity VARCHAR(16) NOT NULL CHECK (severity IN ('INFO', 'WARNING', 'CRITICAL')),
+    message TEXT NOT NULL,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_user_notifications_user_read ON user_notifications(user_id, is_read);
+
+-- =============================================================================
+-- Listas sancionatorias sincronizadas localmente (OFAC SDN) e integridad (RNF-16)
+-- =============================================================================
+
+CREATE TABLE IF NOT EXISTS source_sync_runs (
+    id BIGSERIAL PRIMARY KEY,
+    source_name VARCHAR(64) NOT NULL,
+    status VARCHAR(20) NOT NULL CHECK (status IN ('SUCCESS', 'REJECTED', 'FAILED')),
+    checksum_sha256 CHAR(64),
+    record_count INTEGER NOT NULL DEFAULT 0,
+    byte_size BIGINT NOT NULL DEFAULT 0,
+    reason TEXT,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_source_sync_runs_source ON source_sync_runs(source_name, synced_at DESC);
+
+CREATE TABLE IF NOT EXISTS sanctions_entries (
+    id BIGSERIAL PRIMARY KEY,
+    source_name VARCHAR(64) NOT NULL,
+    external_id VARCHAR(128) NOT NULL,
+    entity_type VARCHAR(64) NOT NULL,
+    name VARCHAR(512) NOT NULL,
+    normalized_name VARCHAR(512) NOT NULL,
+    id_numbers JSONB NOT NULL DEFAULT '[]'::jsonb,
+    programs JSONB NOT NULL DEFAULT '[]'::jsonb,
+    remarks TEXT,
+    source_url TEXT NOT NULL,
+    synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_sanctions_source ON sanctions_entries(source_name);
+CREATE INDEX IF NOT EXISTS idx_sanctions_norm_name ON sanctions_entries(normalized_name);
+
+-- =============================================================================
+-- Tablas auxiliares OAuth 2.0 + PKCE y Demo Outbox
+-- =============================================================================
 
 CREATE TABLE IF NOT EXISTS oauth_states (
     state VARCHAR(128) PRIMARY KEY,
@@ -181,7 +244,7 @@ CREATE TRIGGER trg_audit_logs_immutable_truncate
     EXECUTE FUNCTION prevent_audit_log_mutation();
 
 -- =============================================================================
--- Privilegios minimos para verinit_app
+-- Privilegios minimos para verinit_app (RNF-07)
 -- =============================================================================
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, verinit_app;
@@ -189,17 +252,25 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, verinit_app;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
     users,
-    sessions,
-    companies,
-    reports,
     password_reset_tokens,
+    reports,
+    query_jobs,
+    security_events,
+    user_notifications,
+    source_sync_runs,
+    sanctions_entries,
     oauth_states,
     oauth_codes,
     oauth_access_tokens,
     demo_outbox
 TO verinit_app;
 
-GRANT USAGE, SELECT ON SEQUENCE demo_outbox_id_seq TO verinit_app;
+GRANT USAGE, SELECT ON SEQUENCE
+    security_events_id_seq,
+    source_sync_runs_id_seq,
+    sanctions_entries_id_seq,
+    demo_outbox_id_seq
+TO verinit_app;
 
 -- Solo SELECT e INSERT sobre audit_logs (prohibido UPDATE, DELETE, TRUNCATE)
 REVOKE ALL ON TABLE audit_logs FROM PUBLIC, verinit_app;

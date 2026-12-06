@@ -3,107 +3,184 @@
 {% block title %}Crear Cuenta{% endblock %}
 
 {% block content %}
-<div class="auth-shell">
-  <section class="card">
-    <div class="auth-card-head">
-      <h1>Crear cuenta en VeriNIT</h1>
-      <p class="page-subtitle">Regístrate para consultar antecedentes de empresas colombianas y emitir informes firmados.</p>
-    </div>
+{% if qr_data_uri or manual_secret or backup_codes %}
+  <div class="auth-shell auth-shell-wide">
+    <section class="card">
+      <div class="auth-card-head">
+        <span class="page-eyebrow">Registro Completado · RNF-02 (2FA Obligatorio)</span>
+        <h1>Configuración Inicial de 2FA (TOTP)</h1>
+        <p class="page-subtitle">
+          Tu cuenta {% if registered_email or email_value %}<span class="mono">{{ registered_email or email_value }}</span> {% endif %}fue creada correctamente. Vincula tu aplicación autenticadora antes de iniciar sesión.
+        </p>
+      </div>
 
-    <div class="auth-card-body">
-      <form method="post" action="/register" class="form-stack" autocomplete="on">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-
-        <div class="form-group">
-          <label for="full_name" class="form-label">Nombre completo</label>
-          <input
-            type="text"
-            id="full_name"
-            name="full_name"
-            class="form-control"
-            value="{{ full_name_value or '' }}"
-            placeholder="Ej: Laura Catalina Gómez"
-            minlength="2"
-            maxlength="120"
-            autocomplete="name"
-            required
-          >
-        </div>
-
-        <div class="form-group">
-          <label for="register-email" class="form-label">Correo electrónico</label>
-          <input
-            type="email"
-            id="register-email"
-            name="email"
-            class="form-control"
-            value="{{ email_value or '' }}"
-            placeholder="laura.gomez@empresa.com.co"
-            autocomplete="email"
-            required
-          >
-        </div>
-
-        <div class="form-group">
-          <label for="register-password" class="form-label">Contraseña segura</label>
-          <input
-            type="password"
-            id="register-password"
-            name="password"
-            class="form-control"
-            placeholder="Mínimo 10 caracteres"
-            minlength="10"
-            maxlength="128"
-            autocomplete="new-password"
-            data-password-strength
-            required
-          >
-          <span class="form-help">Almacenada con hash Argon2id resistente a ataques de fuerza bruta.</span>
-          <div class="policy-grid" aria-label="Requisitos de contraseña">
-            <span class="policy-pill" data-policy="len">10+ caracteres</span>
-            <span class="policy-pill" data-policy="upper">Mayúscula</span>
-            <span class="policy-pill" data-policy="lower">Minúscula</span>
-            <span class="policy-pill" data-policy="digit">Número</span>
-            <span class="policy-pill" data-policy="symbol">Símbolo</span>
-          </div>
-        </div>
-
-        <div class="captcha-box">
-          <div class="captcha-header">
-            <span class="captcha-title">
-              <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-              </svg>
-              Verificación humana obligatoria (CAPTCHA)
-            </span>
-            <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-captcha">Recargar</button>
-          </div>
-          <div class="captcha-visual-row">
-            <img src="/captcha/{{ captcha_id }}.svg" alt="Código Captcha" class="captcha-img" data-captcha-img>
-            <input type="hidden" name="captcha_id" value="{{ captcha_id }}" data-captcha-id>
-            <div class="captcha-input-wrap">
-              <label for="register-captcha-answer" class="sr-only">Código de verificación</label>
-              <input
-                type="text"
-                id="register-captcha-answer"
-                name="captcha_answer"
-                class="form-control form-control-mono"
-                placeholder="Escribe el código"
-                autocomplete="off"
-                required
-              >
+      <div class="auth-card-body">
+        <div class="section-stack">
+          <div class="alert alert-success" role="status">
+            <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+              <polyline points="22 4 12 14.01 9 11.01"></polyline>
+            </svg>
+            <div class="alert-body">
+              <div class="alert-title">Autenticación fuerte activada desde el primer acceso</div>
+              Todo acceso a consultas e informes en VeriNIT exige contraseña y código TOTP de 6 dígitos (Google Authenticator, Authy, Aegis o FreeOTP). Tu secreto se guarda cifrado con AES-256-GCM.
             </div>
           </div>
+
+          {% if qr_data_uri or manual_secret %}
+            <div class="qr-setup-layout">
+              {% if qr_data_uri %}
+                <div class="qr-frame">
+                  <img src="{{ qr_data_uri }}" alt="Código QR TOTP para configuración inicial de 2FA" class="qr-img">
+                  <span class="form-help">Escanea con tu app TOTP</span>
+                </div>
+              {% endif %}
+
+              <div class="form-stack">
+                <div>
+                  <h3>Paso 1: Escanea el QR o ingresa la clave manual</h3>
+                  <p class="form-help">
+                    Si no puedes escanear el código QR, añade manualmente esta clave secreta Base32 en tu aplicación autenticadora:
+                  </p>
+                  {% if manual_secret %}
+                    <div class="secret-row">
+                      <div id="totp-manual-secret" class="secret-box">{{ manual_secret }}</div>
+                      <button type="button" class="btn btn-secondary btn-sm" data-action="copy-secret">Copiar secreto</button>
+                    </div>
+                  {% endif %}
+                </div>
+                <p class="form-help">
+                  Una vez vinculada tu app, podrás ingresar tu código de 6 dígitos directamente en la pantalla de inicio de sesión.
+                </p>
+              </div>
+            </div>
+          {% endif %}
+
+          {% if backup_codes %}
+            <div class="backup-codes-banner" role="alert">
+              <div class="backup-codes-title">Paso 2: Guarda tus códigos de respaldo de un solo uso (solo se muestran una vez)</div>
+              <p class="form-help">
+                Conserva estos códigos en un lugar seguro. Cada código sirve una única vez si pierdes acceso a tu dispositivo autenticador; VeriNIT almacena únicamente sus hashes criptográficos.
+              </p>
+              <div id="backup-codes-list" class="backup-codes-grid">
+                {% for code in backup_codes %}
+                  <div class="backup-code-item">{{ code }}</div>
+                {% endfor %}
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="copy-backup-codes">Copiar códigos de respaldo</button>
+            </div>
+          {% endif %}
+
+          <a href="/login" class="btn btn-primary btn-block btn-lg">
+            Ya configuré mi 2FA — Ir a Iniciar Sesión
+          </a>
         </div>
-
-        <button type="submit" class="btn btn-primary btn-block btn-lg">Crear Cuenta</button>
-      </form>
-
-      <div class="auth-footer-links">
-        <span>¿Ya tienes una cuenta activa?</span>
-        <a href="/login"><strong>Iniciar sesión</strong></a>
       </div>
-    </div>
-  </section>
-</div>
+    </section>
+  </div>
+{% else %}
+  <div class="auth-shell">
+    <section class="card">
+      <div class="auth-card-head">
+        <h1>Crear cuenta en VeriNIT</h1>
+        <p class="page-subtitle">Regístrate para consultar antecedentes de empresas colombianas y emitir informes firmados.</p>
+      </div>
+
+      <div class="auth-card-body">
+        <form method="post" action="/register" class="form-stack" autocomplete="on">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+          <div class="form-group">
+            <label for="full_name" class="form-label">Nombre completo</label>
+            <input
+              type="text"
+              id="full_name"
+              name="full_name"
+              class="form-control"
+              value="{{ full_name_value or '' }}"
+              placeholder="Ej: Laura Catalina Gómez"
+              minlength="2"
+              maxlength="120"
+              autocomplete="name"
+              required
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="register-email" class="form-label">Correo electrónico</label>
+            <input
+              type="email"
+              id="register-email"
+              name="email"
+              class="form-control"
+              value="{{ email_value or '' }}"
+              placeholder="laura.gomez@empresa.com.co"
+              autocomplete="email"
+              required
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="register-password" class="form-label">Contraseña segura (mínimo 12 caracteres)</label>
+            <input
+              type="password"
+              id="register-password"
+              name="password"
+              class="form-control"
+              placeholder="Mínimo 12 caracteres (mayúscula, minúscula, número y símbolo)"
+              minlength="12"
+              maxlength="128"
+              autocomplete="new-password"
+              data-password-strength
+              required
+            >
+            <span class="form-help">Mínimo 12 caracteres con mayúscula, minúscula, número y símbolo. Almacenada con Argon2id (RNF-02, RNF-05).</span>
+            <div class="policy-grid" aria-label="Requisitos de contraseña">
+              <span class="policy-pill" data-policy="len">12+ caracteres</span>
+              <span class="policy-pill" data-policy="upper">Mayúscula</span>
+              <span class="policy-pill" data-policy="lower">Minúscula</span>
+              <span class="policy-pill" data-policy="digit">Número</span>
+              <span class="policy-pill" data-policy="symbol">Símbolo</span>
+            </div>
+          </div>
+
+          <div class="captcha-box">
+            <div class="captcha-header">
+              <span class="captcha-title">
+                <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+                Verificación humana obligatoria (CAPTCHA · RNF-10)
+              </span>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-captcha">Recargar</button>
+            </div>
+            <div class="captcha-visual-row">
+              <img src="/captcha/{{ captcha_id }}.svg" alt="Código Captcha" class="captcha-img" data-captcha-img>
+              <input type="hidden" name="captcha_id" value="{{ captcha_id or '' }}" data-captcha-id>
+              <div class="captcha-input-wrap">
+                <label for="register-captcha-answer" class="sr-only">Código de verificación</label>
+                <input
+                  type="text"
+                  id="register-captcha-answer"
+                  name="captcha_answer"
+                  class="form-control form-control-mono"
+                  placeholder="Escribe el código"
+                  autocomplete="off"
+                  required
+                >
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block btn-lg">Crear Cuenta y Generar 2FA</button>
+        </form>
+
+        <div class="auth-footer-links">
+          <span>¿Ya tienes una cuenta activa?</span>
+          <a href="/login"><strong>Iniciar sesión</strong></a>
+        </div>
+      </div>
+    </section>
+  </div>
+{% endif %}
 {% endblock %}

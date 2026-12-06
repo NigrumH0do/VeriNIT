@@ -1,0 +1,6 @@
+=== VeriNIT RNF-14: Auditoria pip-audit sobre /app/requirements.txt ===
+Fecha UTC: 2026-12-06T08:45:43Z
+
+No known vulnerabilities found
+
+[OK] pip-audit finalizado sin vulnerabilidades conocidas.

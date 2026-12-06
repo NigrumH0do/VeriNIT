@@ -1,1 +1,1 @@
-"""Capa de servicios de negocio de VeriNIT (riesgo, reportes, auditoria y seed)."""
+"""Servicios auxiliares de inicializacion y sembrado."""

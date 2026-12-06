@@ -1,0 +1,26 @@
+=== VeriNIT RNF-08: Prueba de concurrencia (100 req /health) y rate limiting ===
+Fecha UTC: 2026-12-06T08:45:43Z
+
+--- 1. 100 solicitudes HTTPS concurrentes contra https://127.0.0.1/health ---
+Total solicitudes: 100
+Distribucion HTTP: {200: 100}
+Tiempo total lote: 728.1 ms
+Latencia min/avg/p95/max (ms): 101.5 / 157.4 / 204.0 / 230.4
+[OK] 100/100 solicitudes respondieron HTTP 200 OK.
+
+--- 2. Pruebas automatizadas RNF-08 (429 por usuario/IP, timeout 10s, semaforo 5) ---
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /usr/local/bin/python3.12
+cachedir: /tmp/pytest_cache
+rootdir: /app
+configfile: pytest.ini
+plugins: asyncio-1.5.0, anyio-4.16.0, platformdirs-4.14.9
+asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collecting ... collected 4 items
+
+tests/security/test_rnf_08_dos.py::test_rnf08_user_query_rate_limit_returns_429_and_retry_after PASSED [ 25%]
+tests/security/test_rnf_08_dos.py::test_rnf08_ip_rate_limit_returns_429_and_retry_after PASSED [ 50%]
+tests/security/test_rnf_08_dos.py::test_rnf08_outbound_timeout_and_concurrency_semaphore_limits PASSED [ 75%]
+tests/security/test_rnf_08_dos.py::test_rnf08_100_concurrent_health_requests_all_return_200 PASSED [100%]
+
+============================== 4 passed in 1.80s ===============================

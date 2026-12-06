@@ -6,11 +6,12 @@
 <div class="section-stack">
   <div class="page-header">
     <div class="page-header-text">
-      <span class="page-eyebrow">Administración · Trazabilidad (RNF-02)</span>
+      <span class="page-eyebrow">Administración · Auditoría Inmutable (RNF-07, RNF-16)</span>
       <h1>Bitácora de Auditoría Encadenada SHA-256</h1>
-      <p class="page-subtitle">Registro append-only protegido por trigger de inmutabilidad en PostgreSQL y encadenamiento criptográfico de hashes.</p>
+      <p class="page-subtitle">Registro append-only protegido por permisos mínimos en PostgreSQL y encadenamiento criptográfico de hashes.</p>
     </div>
     <div class="page-header-actions">
+      <a href="/admin/security-events" class="btn btn-secondary">Ver Alertas SIEM</a>
       <form method="post" action="/admin/audit/verify" class="inline-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button type="submit" class="btn btn-primary btn-lg">

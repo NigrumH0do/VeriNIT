@@ -44,35 +44,52 @@
           >
         </div>
 
-        {% if require_captcha and captcha_id %}
-          <div class="captcha-box">
-            <div class="captcha-header">
-              <span class="captcha-title">
-                <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                </svg>
-                Verificación de seguridad (CAPTCHA)
-              </span>
-              <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-captcha">Recargar</button>
-            </div>
-            <div class="captcha-visual-row">
-              <img src="/captcha/{{ captcha_id }}.svg" alt="Código Captcha" class="captcha-img" data-captcha-img>
-              <input type="hidden" name="captcha_id" value="{{ captcha_id }}" data-captcha-id>
-              <div class="captcha-input-wrap">
-                <label for="login-captcha-answer" class="sr-only">Código de verificación</label>
-                <input
-                  type="text"
-                  id="login-captcha-answer"
-                  name="captcha_answer"
-                  class="form-control form-control-mono"
-                  placeholder="Escribe el código"
-                  autocomplete="off"
-                  required
-                >
-              </div>
+        <div class="form-group">
+          <div class="form-label">
+            <label for="totp_code">Código 2FA (TOTP, 6 dígitos)</label>
+            <span class="form-label-hint">Opcional en paso 1</span>
+          </div>
+          <input
+            type="text"
+            id="totp_code"
+            name="totp_code"
+            class="form-control form-control-mono"
+            value="{{ totp_code_value or '' }}"
+            placeholder="123456 — opcional si prefieres paso 2"
+            inputmode="text"
+            maxlength="16"
+            autocomplete="one-time-code"
+          >
+          <span class="form-help">Código 2FA (TOTP, 6 dígitos) — opcional si prefieres paso 2. También admite un código de respaldo <span class="mono">XXXX-XXXX</span>.</span>
+        </div>
+
+        <div class="captcha-box">
+          <div class="captcha-header">
+            <span class="captcha-title">
+              <svg class="icon icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              Verificación humana obligatoria (CAPTCHA · RNF-10)
+            </span>
+            <button type="button" class="btn btn-secondary btn-sm" data-action="refresh-captcha">Recargar</button>
+          </div>
+          <div class="captcha-visual-row">
+            <img src="/captcha/{{ captcha_id }}.svg" alt="Código Captcha" class="captcha-img" data-captcha-img>
+            <input type="hidden" name="captcha_id" value="{{ captcha_id or '' }}" data-captcha-id>
+            <div class="captcha-input-wrap">
+              <label for="login-captcha-answer" class="sr-only">Código de verificación</label>
+              <input
+                type="text"
+                id="login-captcha-answer"
+                name="captcha_answer"
+                class="form-control form-control-mono"
+                placeholder="Escribe el código"
+                autocomplete="off"
+                required
+              >
             </div>
           </div>
-        {% endif %}
+        </div>
 
         <button type="submit" class="btn btn-primary btn-block btn-lg">Iniciar Sesión</button>
       </form>
@@ -84,7 +101,7 @@
           <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
           <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
         </svg>
-        Continuar con OAuth 2.0 + PKCE ({{ oauth_provider }})
+        Continuar con OAuth 2.0 + PKCE ({{ oauth_provider or 'local_idp' }})
       </a>
 
       <div class="auth-footer-links">
@@ -106,14 +123,14 @@
       <div class="demo-account-row">
         <div class="demo-account-meta">
           <span class="demo-account-email">admin@verinit.local</span>
-          <span class="demo-account-role">Administrador · Acceso a panel de auditoría SHA-256</span>
+          <span class="demo-account-role">Administrador · Auditoría SHA-256 y Alertas SIEM</span>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" data-fill-email="admin@verinit.local">Usar</button>
       </div>
       <div class="demo-account-row">
         <div class="demo-account-meta">
           <span class="demo-account-email">analista1@verinit.local</span>
-          <span class="demo-account-role">Analista de cumplimiento · Informes privados (A01)</span>
+          <span class="demo-account-role">Analista de cumplimiento · Informes privados (RNF-11)</span>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" data-fill-email="analista1@verinit.local">Usar</button>
       </div>

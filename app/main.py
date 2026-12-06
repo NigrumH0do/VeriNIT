@@ -1,14 +1,18 @@
-"""Aplicación principal FastAPI de VeriNIT: middlewares de seguridad, rutas y manejo de errores."""
+"""Aplicacion principal FastAPI endurecida de VeriNIT (RNF-01..RNF-23)."""
+
+from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
+import time
 from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import OperationalError
@@ -16,13 +20,15 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.config import get_settings
-from app.database import SessionLocal
-from app.routers import admin, auth, oauth, pages, reports
-from app.routers.deps import RedirectRequired, render_template
-from app.security.rate_limit import rate_limiter
-from app.security.session import get_client_ip
+from app.api import admin_routes, auth_routes, page_routes, query_routes
+from app.api.deps import render_template
+from app.auth.dependencies import RedirectRequired, get_client_ip
+from app.core.config import get_settings
+from app.core.database import SessionLocal
+from app.security.events import record_security_event
+from app.security.rate_limit import check_rate_limit
 from app.services.seed import seed_database
+from app.sources.sync import start_scheduler, stop_scheduler
 
 logger = logging.getLogger("verinit")
 settings = get_settings()
@@ -38,14 +44,25 @@ CSP_POLICY = (
     "form-action 'self'"
 )
 
+_BASE_SECURITY_HEADERS: dict[str, str] = {
+    "Content-Security-Policy": CSP_POLICY,
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "geolocation=(), microphone=(), camera=()",
+}
+
 _HTTP_ERROR_TITLES: dict[int, str] = {
-    400: "Solicitud inválida",
-    401: "Autenticación requerida",
+    400: "Solicitud invalida",
+    401: "Autenticacion requerida",
     403: "Acceso denegado",
     404: "Recurso no encontrado",
-    405: "Método no permitido",
-    413: "Carga útil demasiado grande",
-    422: "Datos inválidos",
+    405: "Metodo no permitido",
+    409: "Conflicto de estado",
+    413: "Carga util demasiado grande",
+    422: "Datos invalidos",
+    423: "Cuenta bloqueada temporalmente",
     429: "Demasiadas solicitudes",
     500: "Error interno del servidor",
     504: "Tiempo de espera agotado",
@@ -53,7 +70,7 @@ _HTTP_ERROR_TITLES: dict[int, str] = {
 
 
 class PayloadTooLargeError(Exception):
-    """Excepción interna lanzada cuando el cuerpo excede el límite configurado."""
+    """Excepcion interna cuando el cuerpo de la solicitud supera el maximo configurado (1 MB)."""
 
 
 def _is_json_endpoint(path: str) -> bool:
@@ -65,6 +82,19 @@ def _is_json_endpoint(path: str) -> bool:
     )
 
 
+def _merge_security_headers(
+    headers: dict[str, str] | None = None,
+    *,
+    is_static: bool = False,
+) -> dict[str, str]:
+    merged = dict(_BASE_SECURITY_HEADERS)
+    if not is_static:
+        merged["Cache-Control"] = "no-store"
+    if headers:
+        merged.update(headers)
+    return merged
+
+
 def _render_error_response(
     request: Request,
     status_code: int,
@@ -72,11 +102,12 @@ def _render_error_response(
     *,
     headers: dict[str, str] | None = None,
 ) -> Response:
+    safe_headers = _merge_security_headers(headers)
     if _is_json_endpoint(request.url.path):
         return JSONResponse(
             content={"detail": detail},
             status_code=status_code,
-            headers=headers,
+            headers=safe_headers,
         )
     title = _HTTP_ERROR_TITLES.get(status_code, f"Error {status_code}")
     return render_template(
@@ -85,14 +116,43 @@ def _render_error_response(
         "",
         status_code=status_code,
         current_user=None,
-        headers=headers,
+        headers=safe_headers,
         title=title,
         message=detail,
     )
 
 
+def _record_ip_rate_limit_event(ip: str, path: str, retry_after: int, limit_per_min: int) -> None:
+    """Persiste evento `RATE_LIMIT_EXCEEDED` en `security_events` (RNF-15) sin interrumpir la respuesta 429."""
+    db = SessionLocal()
+    try:
+        record_security_event(
+            db,
+            event_type="RATE_LIMIT_EXCEEDED",
+            severity="MEDIUM",
+            ip_address=ip,
+            path=path[:255],
+            details={
+                "scope": "ip_general",
+                "limit_per_min": limit_per_min,
+                "retry_after": retry_after,
+            },
+        )
+    except Exception as exc:
+        logger.warning(
+            "No se pudo persistir evento RATE_LIMIT_EXCEEDED: %s",
+            exc.__class__.__name__,
+        )
+        try:
+            db.rollback()
+        except Exception:
+            pass
+    finally:
+        db.close()
+
+
 class SecurityHeadersMiddleware:
-    """Inyecta cabeceras de seguridad HTTP estrictas en absolutamente todas las respuestas."""
+    """Capa mas externa: inyecta cabeceras de seguridad estrictas en toda respuesta HTTP (RNF-12, RNF-13)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -108,21 +168,21 @@ class SecurityHeadersMiddleware:
         async def send_with_security_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers["Content-Security-Policy"] = CSP_POLICY
-                headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-                headers["X-Frame-Options"] = "DENY"
-                headers["X-Content-Type-Options"] = "nosniff"
-                headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-                headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
+                for key, value in _BASE_SECURITY_HEADERS.items():
+                    headers[key] = value
                 if not is_static:
                     headers["Cache-Control"] = "no-store"
+                if "server" in headers:
+                    del headers["server"]
+                if "x-powered-by" in headers:
+                    del headers["x-powered-by"]
             await send(message)
 
         await self.app(scope, receive, send_with_security_headers)
 
 
 class RequestGuardMiddleware:
-    """Aplica límite de tamaño de payload (413), rate limit general (429) y timeout (504)."""
+    """Aplica limite de cuerpo 1 MB (413), rate limit general por IP (429 + RNF-15) y timeout global (504)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -135,50 +195,58 @@ class RequestGuardMiddleware:
         cfg = get_settings()
         request = Request(scope)
         path = scope.get("path", "")
-        max_bytes = cfg.max_request_body_bytes
+        max_bytes = int(cfg.max_request_body_bytes)
 
-        # 1. Validación temprana por cabecera Content-Length
+        # 1. Validacion temprana de tamano de cuerpo por cabecera Content-Length
         content_length_raw = request.headers.get("content-length")
         if content_length_raw is not None:
             try:
                 content_length = int(content_length_raw)
             except ValueError:
-                resp = _render_error_response(request, 400, "Cabecera Content-Length inválida.")
+                resp = _render_error_response(request, 400, "Cabecera Content-Length invalida.")
                 await resp(scope, receive, send)
                 return
             if content_length < 0:
-                resp = _render_error_response(request, 400, "Cabecera Content-Length inválida.")
+                resp = _render_error_response(request, 400, "Cabecera Content-Length invalida.")
                 await resp(scope, receive, send)
                 return
             if content_length > max_bytes:
                 resp = _render_error_response(
                     request,
                     413,
-                    "El tamaño de la solicitud excede el límite máximo permitido (512 KB).",
+                    "El tamano de la solicitud excede el limite maximo permitido (1 MB).",
                 )
                 await resp(scope, receive, send)
                 return
 
-        # 2. Rate limiting general por IP (excluye /static y /health)
-        if not path.startswith("/static") and path != "/health":
+        # 2. Rate limiting general por IP (excluye /health y /static para disponibilidad RNF-08)
+        if path != "/health" and not path.startswith("/static"):
             ip = get_client_ip(request)
-            allowed, retry_after = rate_limiter.check(
-                "general",
+            allowed, retry_after = await asyncio.to_thread(
+                check_rate_limit,
+                "ip_general",
                 ip,
-                cfg.rate_limit_general_max,
-                cfg.rate_limit_window_seconds,
+                int(cfg.rate_limit_ip_per_min),
+                int(cfg.rate_limit_window_seconds),
             )
             if not allowed:
+                await asyncio.to_thread(
+                    _record_ip_rate_limit_event,
+                    ip,
+                    path,
+                    retry_after,
+                    int(cfg.rate_limit_ip_per_min),
+                )
                 resp = _render_error_response(
                     request,
                     429,
-                    f"Demasiadas solicitudes desde tu dirección IP. Intenta en {retry_after} segundos.",
+                    f"Demasiadas solicitudes desde tu direccion IP. Intenta nuevamente en {retry_after} segundos.",
                     headers={"Retry-After": str(retry_after)},
                 )
                 await resp(scope, receive, send)
                 return
 
-        # 3. Guard de tamaño en lectura streaming (chunked transfer) + timeout de solicitud
+        # 3. Guard de tamano en streaming (Transfer-Encoding: chunked) + timeout global
         total_bytes = 0
         response_started = False
 
@@ -201,39 +269,39 @@ class RequestGuardMiddleware:
         try:
             await asyncio.wait_for(
                 self.app(scope, guarded_receive, tracked_send),
-                timeout=cfg.request_timeout_seconds,
+                timeout=float(cfg.request_timeout_seconds),
             )
         except PayloadTooLargeError:
             if not response_started:
                 resp = _render_error_response(
                     request,
                     413,
-                    "El tamaño de la solicitud excede el límite máximo permitido (512 KB).",
+                    "El tamano de la solicitud excede el limite maximo permitido (1 MB).",
                 )
                 await resp(scope, receive, send)
         except asyncio.TimeoutError:
-            logger.warning("Timeout de solicitud excedido en %s", path)
+            logger.warning("Timeout global excedido en ruta %s", path)
             if not response_started:
                 resp = _render_error_response(
                     request,
                     504,
-                    "La solicitud superó el tiempo máximo de procesamiento.",
+                    "La solicitud supero el tiempo maximo de procesamiento.",
                 )
                 await resp(scope, receive, send)
 
 
 def _run_startup_seed() -> None:
-    """Conecta a PostgreSQL con reintentos breves y ejecuta el sembrado idempotente."""
+    """Reintenta la conexion inicial a PostgreSQL y ejecuta el sembrado idempotente."""
     max_attempts = 10
     for attempt in range(1, max_attempts + 1):
         db = SessionLocal()
         try:
             seed_database(db)
-            logger.info("Inicialización y sembrado de base de datos VeriNIT completados.")
+            logger.info("Inicializacion y sembrado de base de datos VeriNIT completados.")
             return
         except OperationalError as exc:
             logger.warning(
-                "Base de datos aún no disponible (intento %d/%d): %s",
+                "Base de datos aun no disponible (intento %d/%d): %s",
                 attempt,
                 max_attempts,
                 exc.__class__.__name__,
@@ -242,47 +310,56 @@ def _run_startup_seed() -> None:
                 raise
         finally:
             db.close()
-
-        # Espera progresiva acotada solo si la BD aún está iniciando
-        import time
-
         time.sleep(min(1.5, 0.5 * attempt))
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await asyncio.to_thread(_run_startup_seed)
-    yield
+    start_scheduler()
+    try:
+        yield
+    finally:
+        stop_scheduler()
 
 
 is_dev = settings.app_env.strip().lower() == "development"
+
 app = FastAPI(
     title=settings.app_name,
+    debug=False,
     docs_url="/docs" if is_dev else None,
     redoc_url="/redoc" if is_dev else None,
     openapi_url="/openapi.json" if is_dev else None,
     lifespan=lifespan,
 )
 
-# Orden de middlewares: SecurityHeadersMiddleware queda más externo para cubrir 413/429/504/500.
+# Orden LIFO de middlewares en Starlette:
+# SecurityHeadersMiddleware (externo) -> RequestGuardMiddleware -> CORSMiddleware -> App
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.parsed_cors_origins(),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
+)
 app.add_middleware(RequestGuardMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 
-# Recursos estáticos propios (sin CDNs externos)
+# Archivos estaticos propios (sin CDNs externos, CSP estricta)
 static_dir = Path(__file__).resolve().parent / "static"
 if static_dir.is_dir():
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
-# Registro de routers
-app.include_router(pages.router)
-app.include_router(auth.router)
-app.include_router(oauth.router)
-app.include_router(reports.router)
-app.include_router(admin.router)
+# Routers HTTP/REST protegidos por Authentication Enforcer (RNF-11)
+app.include_router(page_routes.router)
+app.include_router(auth_routes.router)
+app.include_router(query_routes.router)
+app.include_router(admin_routes.router)
 
 
 # -----------------------------------------------------------------------------
-# Manejadores globales de excepciones (nunca exponen trazas internas)
+# Manejadores globales de excepciones (RNF-12: errores genericos sin stack trace)
 # -----------------------------------------------------------------------------
 
 
@@ -296,21 +373,22 @@ async def handle_payload_too_large(request: Request, _exc: PayloadTooLargeError)
     return _render_error_response(
         request,
         413,
-        "El tamaño de la solicitud excede el límite máximo permitido (512 KB).",
+        "El tamano de la solicitud excede el limite maximo permitido (1 MB).",
     )
 
 
 @app.exception_handler(StarletteHTTPException)
 async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> Response:
-    detail = exc.detail if isinstance(exc.detail, str) else _HTTP_ERROR_TITLES.get(
-        exc.status_code,
-        "Error en la solicitud.",
+    detail = (
+        exc.detail
+        if isinstance(exc.detail, str)
+        else _HTTP_ERROR_TITLES.get(exc.status_code, "Error en la solicitud.")
     )
     return _render_error_response(
         request,
         exc.status_code,
         detail,
-        headers=exc.headers,
+        headers=dict(exc.headers) if exc.headers else None,
     )
 
 
@@ -321,12 +399,16 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
         for err in exc.errors():
             sanitized.append(
                 {
-                    "loc": list(err.get("loc", [])),
-                    "msg": str(err.get("msg", "Valor inválido")),
+                    "loc": [str(part) for part in err.get("loc", [])],
+                    "msg": str(err.get("msg", "Valor invalido")),
                     "type": str(err.get("type", "validation_error")),
                 }
             )
-        return JSONResponse(content={"detail": sanitized}, status_code=422)
+        return JSONResponse(
+            content={"detail": sanitized},
+            status_code=422,
+            headers=_merge_security_headers(),
+        )
 
     return _render_error_response(
         request,
@@ -337,9 +419,13 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
 
 @app.exception_handler(Exception)
 async def handle_unexpected_exception(request: Request, exc: Exception) -> Response:
-    logger.exception("Error interno no controlado en %s: %s", request.url.path, exc.__class__.__name__)
+    logger.exception(
+        "Error interno no controlado en %s: %s",
+        request.url.path,
+        exc.__class__.__name__,
+    )
     return _render_error_response(
         request,
         500,
-        "Ocurrió un error interno inesperado. Intenta nuevamente más tarde.",
+        "Ocurrio un error interno inesperado. Intenta nuevamente mas tarde.",
     )
