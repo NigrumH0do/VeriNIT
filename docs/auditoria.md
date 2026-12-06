@@ -2,8 +2,11 @@
 
 **Fecha de evaluación:** 2026-12-06  
 **Rol:** Auditor independiente de seguridad de aplicaciones (revisión externa según `PLAN.md` §4b punto 6 y §8)  
-**Objeto auditado:** Repositorio VeriNIT (`/home/antigravity/VeriNIT`) y despliegue local Docker Compose (`verinit-nginx`, `verinit-app`, `verinit-db`, `verinit-redis`)  
+**Objeto auditado:** Repositorio VeriNIT (`NigrumH0do/VeriNIT`) y despliegue local Docker Compose (`verinit-nginx`, `verinit-app`, `verinit-db`, `verinit-redis`)  
 **Alcance de escritura:** Solo lectura del repositorio; informe único en `docs/auditoria.md` (sin alteraciones de código, pruebas ni configuración).
+
+> [!NOTE]
+> **Trazabilidad post-remediación:** Este documento conserva intacta la instantánea original de la auditoría independiente. Los hallazgos `AUD-01`, `AUD-02` (chequeo de lockout en OAuth), `AUD-05`, `AUD-06`, `AUD-07`, `AUD-09` y `AUD-10` fueron remediados y re-probados posteriormente; ver el registro de cierre en [`docs/laboratorio.md`](./laboratorio.md) y el reporte actualizado [`docs/rnf_report.md`](./rnf_report.md).
 
 ---
 

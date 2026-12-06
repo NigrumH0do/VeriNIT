@@ -174,6 +174,7 @@ CREATE TABLE IF NOT EXISTS sanctions_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_sanctions_source ON sanctions_entries(source_name);
 CREATE INDEX IF NOT EXISTS idx_sanctions_norm_name ON sanctions_entries(normalized_name);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_sanctions_source_external_id ON sanctions_entries(source_name, external_id);
 
 -- =============================================================================
 -- Tablas auxiliares OAuth 2.0 + PKCE y Demo Outbox

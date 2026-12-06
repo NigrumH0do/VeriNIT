@@ -4,7 +4,7 @@
 
 El usuario autenticado (con contraseña robusta ≥ 12 caracteres y **2FA TOTP obligatorio**) ingresa un **NIT colombiano** validado matemáticamente con el algoritmo **DIAN módulo 11**. VeriNIT consulta en paralelo **5 fuentes públicas oficiales de Nivel 1** (`RUES`, `Contraloría`, `SECOP I`, `SECOP II` en `datos.gov.co` y `OFAC SDN` sincronizada localmente), normaliza los resultados y genera un informe explicable —con **fuente, fecha, enlace original y regla aplicada**, firmado digitalmente con **Ed25519 + SHA-256** y exportable a **PDF**— clasificado con semáforo **🟢 🟡 🔴 ⚪**.
 
-> **Estado de verificación objetiva (`make verify`):** **23 / 23 RNF en ✅** · **17 / 17 tácticas de seguridad cubiertas** · **88 / 88 pruebas en verde** (`12` unitarias + `76` casos de seguridad `@pytest.mark.rnf`) · **11 / 11 evidencias locales en `evidence/`**. Ver [`docs/rnf_report.md`](docs/rnf_report.md).
+> **Estado de verificación objetiva (`make verify`):** **23 / 23 RNF en ✅** · **17 / 17 tácticas de seguridad cubiertas** · **89 / 89 pruebas en verde** (`12` unitarias + `77` casos de seguridad `@pytest.mark.rnf`) · **11 / 11 evidencias locales en `evidence/`**. Ver [`docs/rnf_report.md`](docs/rnf_report.md).
 
 ---
 
@@ -82,7 +82,7 @@ Una vez iniciado, abre **`https://localhost`** (cualquier solicitud a `http://lo
 | `make up` | Construye e inicia `verinit-nginx`, `verinit-app`, `verinit-db` y `verinit-redis`, verificando salud vía HTTPS. |
 | `make down` | Detiene los 4 contenedores conservando el volumen `pgdata`. |
 | `make logs` | Muestra los logs en tiempo real de los 4 servicios (`--tail=100`). |
-| `make test` | Ejecuta las **88 pruebas** (`tests/unit/` + `tests/security/`) dentro de `verinit-app`. |
+| `make test` | Ejecuta las **89 pruebas** (`tests/unit/` + `tests/security/`) dentro de `verinit-app`. |
 | `make verify` | Ejecuta la suite completa con JUnit XML, valida marcas `@pytest.mark.rnf` por AST, comprueba `evidence/` y genera objetivamente [`docs/rnf_report.md`](docs/rnf_report.md). |
 | `make audit` | Ejecuta [`scripts/audit.sh`](scripts/audit.sh) contra `127.0.0.1` y los contenedores locales (`nmap`, `testssl.sh`, `sqlmap`, `OWASP ZAP`, `gitleaks`, `pip-audit`, `Trivy`, carga y `grep` sobre volcados) guardando salidas en `evidence/`. |
 | `make backup` | Genera un respaldo de PostgreSQL cifrado al vuelo con **AES-256-GCM** en `backups/verinit_YYYYMMDD_HHMMSS.sql.enc` (`chmod 600`, sin SQL plano en disco). |
@@ -168,9 +168,9 @@ Conforme a [`PLAN.md`](PLAN.md) (§3 y `RNF-17`) y [`app/scoring/engine.py`](app
 
 | Documento | Descripción |
 |---|---|
-| [`docs/rnf_report.md`](docs/rnf_report.md) | Reporte automatizado objetivo generado por `make verify` (`23/23 ✅`, `17/17` tácticas, `88/88` pruebas). |
+| [`docs/rnf_report.md`](docs/rnf_report.md) | Reporte automatizado objetivo generado por `make verify` (`23/23 ✅`, `17/17` tácticas, `89/89` pruebas). |
 | [`docs/rnf.md`](docs/rnf.md) | Tabla maestra y fichas detalladas de los 23 RNF (`RNF-01`..`RNF-23`) con trazabilidad **RNF → Prioridad → Patrón/Táctica → Implementación → Prueba → Evidencia → Resultado**. |
-| [`docs/pruebas.md`](docs/pruebas.md) | Estrategia de pruebas de seguridad (TDD, aislamiento real, `auth_clock`, `@pytest.mark.rnf`) y catálogo completo de las 88 pruebas (12 unitarias + 76 de seguridad). |
+| [`docs/pruebas.md`](docs/pruebas.md) | Estrategia de pruebas de seguridad (TDD, aislamiento real, `auth_clock`, `@pytest.mark.rnf`) y catálogo completo de las 89 pruebas (12 unitarias + 77 de seguridad). |
 | [`docs/laboratorio.md`](docs/laboratorio.md) | Informe del Laboratorio de Hacking Ético por 4 capas + 6 hallazgos reales Antes/Después (`LAB-01`..`LAB-06`) y riesgos residuales documentados. |
 | [`docs/auditoria.md`](docs/auditoria.md) | Informe de la auditoría independiente de seguridad (`AUD-01`..`AUD-10` sobre `RNF-04`, `RNF-09` y `RNF-13`). |
 | [`docs/fuentes.md`](docs/fuentes.md) | Catálogo verificado de las 5 fuentes oficiales Nivel 1, endpoints, reglas de riesgo, caché, resiliencia y términos de uso. |
@@ -236,4 +236,4 @@ Guion estructurado para sustentar arquitectura, patrones, demostración en vivo 
    - **`LAB-01` (Cadena de suministro):** de **28 CVEs en 6 paquetes Python** detectados por `pip-audit` → **`No known vulnerabilities found`** tras actualizar y fijar `requirements.txt` y `Dockerfile`.
    - **`LAB-02` (Borde WAF / OWASP ZAP):** de `403` sin CSP y con `text/html` + falso positivo CRS → **OWASP ZAP 2.17.1 con `0` alertas High/Medium/Low** y respuestas `403` JSON endurecidas.
    - **`LAB-03..06` (Auditoría independiente):** remediación real de `AUD-01` (falsificación de IP en Nginx/Uvicorn), `AUD-02` (chequeo de bloqueo en OAuth), `AUD-05/06/07` (`trust_env=False`, revalidación DNS en reintentos, limpieza de cabeceras cross-host) y `AUD-09` (validación obligatoria de `X-CSRF-Token` en rutas mutantes `/api/*` por cookie).
-2. **Cierre objetivo:** mostrar `docs/rnf_report.md` (**23/23 RNF ✅**, **17/17 tácticas**, **88/88 pruebas verdes**), mencionar con honestidad los riesgos residuales documentados (`AUD-03`, `AUD-04`, `AUD-08`, modo demo solo académico) y el cumplimiento de la **Ley 1581 de 2012** mediante cifrado AES-256-GCM + *blind index*.
+2. **Cierre objetivo:** mostrar `docs/rnf_report.md` (**23/23 RNF ✅**, **17/17 tácticas**, **89/89 pruebas verdes**), mencionar con honestidad los riesgos residuales documentados (`AUD-03`, `AUD-04`, `AUD-08`, modo demo solo académico) y el cumplimiento de la **Ley 1581 de 2012** mediante cifrado AES-256-GCM + *blind index*.

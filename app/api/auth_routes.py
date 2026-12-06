@@ -26,6 +26,7 @@ from app.auth.dependencies import (
     require_auth_html,
     require_mfa_pending,
     require_mfa_pending_html,
+    require_session_for_logout_html,
     set_auth_cookie,
 )
 from app.auth.lockout import (
@@ -1044,7 +1045,7 @@ def api_register(
 def logout_html(
     request: Request,
     csrf_token: str | None = Form(default=None),
-    auth: AuthContext = Depends(require_auth_html),
+    auth: AuthContext = Depends(require_session_for_logout_html),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     validate_html_csrf(request, auth, csrf_token, db)
@@ -1057,6 +1058,7 @@ def logout_html(
         user_id=auth.user.id,
         actor_email=auth.user.email,
         resource="/logout",
+        details={"mfa_verified": bool(auth.claims.get("mfa"))},
     )
     response = RedirectResponse("/login", status_code=status.HTTP_303_SEE_OTHER)
     clear_auth_cookie(response)

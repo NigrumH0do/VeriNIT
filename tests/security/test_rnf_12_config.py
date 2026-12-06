@@ -42,6 +42,10 @@ async def test_rnf12_generic_errors_without_traceback_and_security_headers(
         assert resp.headers.get("x-content-type-options", "").lower() == "nosniff"
         assert resp.headers.get("x-frame-options", "").upper() == "DENY"
         assert resp.headers.get("referrer-policy"), f"Falta Referrer-Policy en {path}"
+        if path == "/ruta-inexistente-rnf12":
+            assert resp.status_code == 404
+            assert "Error 404" in resp.text
+            assert ">404<" in resp.text
 
 
 @pytest.mark.rnf("RNF-12")

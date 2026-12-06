@@ -111,6 +111,7 @@ def render_template(
         flash_success=flash_success,
         **extra,
     )
+    context.setdefault("status_code", status_code)
     return templates.TemplateResponse(
         request,
         template_name,

@@ -156,6 +156,39 @@ def test_scoring_medium_yellow_and_homonym_warning() -> None:
     assert alert_dict["url_fuente"].startswith("https://")
     assert alert_dict["consultado_en"] == now_iso
 
+    # Multiples coincidencias solo por homonimo_nombre no deben escalar falsamente a HIGH
+    homonym_alert_2 = AlertaFuente(
+        fuente="OFAC SDN",
+        titulo="Posible homonimo adicional por nombre en OFAC SDN",
+        detalle="Segunda coincidencia preventiva unicamente por nombre.",
+        severidad="MEDIUM",
+        puntaje=35,
+        regla_id="OFAC-HOMONIMO-01",
+        fecha_evento="2026-11-01",
+        consultado_en=now_iso,
+        url_fuente=homonym_alert.url_fuente,
+        coincidencia_tipo="homonimo_nombre",
+    )
+    multi_hom_report = evaluate_scoring(
+        "900200304-7",
+        {"legal_name": "Inversiones Portuarias S.A."},
+        [
+            _clean_source("rues", "RUES"),
+            ResultadoFuente(
+                fuente="OFAC SDN",
+                codigo="ofac_sdn",
+                estado="ok",
+                alertas=[homonym_alert, homonym_alert_2],
+                consultado_en=now_iso,
+                url_fuente=homonym_alert.url_fuente,
+            ),
+        ],
+    )
+    assert multi_hom_report["assessment"]["risk_level"] == "MEDIUM"
+    assert multi_hom_report["assessment"]["semaforo"] == "🟡"
+    assert multi_hom_report["assessment"]["risk_score"] == 50
+    assert multi_hom_report["assessment"]["homonym_warnings_count"] == 2
+
 
 def test_scoring_high_red_by_exact_high_alert_and_score_cap() -> None:
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

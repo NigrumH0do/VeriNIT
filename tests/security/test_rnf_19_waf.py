@@ -56,6 +56,13 @@ async def test_rnf19_waf_blocks_sqli_xss_path_traversal_logs_audit_and_allows_va
         assert idp_resp.status_code == 200, (
             f"El formulario OAuth /idp/authorize con redirect_uri legitimo no debe bloquearse en WAF (200), recibido {idp_resp.status_code}"
         )
+        sqli_idp = await edge_client.get(
+            f"{EDGE_HTTPS_URL}/idp/authorize",
+            params={"state": "' UNION SELECT 1,2,3--", "redirect_uri": "https://localhost/auth/oauth/callback"},
+        )
+        assert sqli_idp.status_code == 403, (
+            f"SQLi en parametro state de /idp/authorize debe seguir bloqueado por WAF (403), recibido {sqli_idp.status_code}"
+        )
 
     # 3. Verificar registro en el log de auditoria de ModSecurity (espera breve por flush)
     log_updated = False

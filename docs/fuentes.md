@@ -88,7 +88,7 @@ Todas las consultas salientes hacia internet pasan obligatoriamente por el gatew
 - **Reglas de riesgo y manejo de homónimos:**
   - `OFAC-NIT-01` (`HIGH`, +85 pts, `coincidencia_tipo="exacta_nit"`): coincidencia exacta del NIT en `<idNumber>`.
   - `OFAC-HOMONIMO-01` (`MEDIUM`, +35 pts, `coincidencia_tipo="homonimo_nombre"`): coincidencia únicamente por razón social normalizada. Incluye advertencia explícita de **posible homónimo** para revisión manual y nunca se afirma como coincidencia confirmada por NIT.
-- **Límites conocidos:** El archivo `SDN.XML` ronda los ~30 MB; se limita a `OUTBOUND_MAX_RESPONSE_BYTES` (`50 MB`) y se sincroniza en segundo plano para evitar latencia en consultas interactivas.
+- **Límites conocidos:** El archivo `SDN.XML` ronda los ~30 MB; se limita mediante `OFAC_MAX_RESPONSE_BYTES` (`50 MB`, separado del límite de `5 MB` para APIs JSON) con timeout mínimo de `30 s`, parseo fuera del event loop (`asyncio.to_thread`), reemplazo serializado (`pg_advisory_xact_lock`) e invalidación automática de caché Redis tras cada sincronización exitosa.
 - **CAPTCHA:** No requiere.
 - **Términos de uso:** Obra del Gobierno Federal de los Estados Unidos (U.S. Department of the Treasury — OFAC) de dominio público (*Public Domain*, 17 U.S.C. § 105), publicada expresamente para consulta y descarga automatizada de cumplimiento.
 
@@ -103,7 +103,7 @@ Todas las consultas salientes hacia internet pasan obligatoriamente por el gatew
    - El informe siempre muestra la fecha UTC original de consulta (`consultado_en`) y si provino de caché (`desde_cache`).
 2. **Concurrencia, Timeouts y Circuit Breaker (RNF-08):**
    - Límite global de concurrencia externa: `OUTBOUND_MAX_CONCURRENT = 5` (`asyncio.Semaphore`).
-   - Timeout estricto por petición saliente: `OUTBOUND_TIMEOUT_SECONDS = 10` segundos.
+   - Timeout estricto por petición saliente: `OUTBOUND_TIMEOUT_SECONDS = 10` segundos para APIs JSON interactivas (y mínimo `30` segundos para la descarga en segundo plano de `OFAC SDN.XML`).
    - Reintentos con *exponential backoff* (hasta 2 reintentos ante timeouts o HTTP 5xx/429).
    - **Circuit Breaker por fuente:** 3 fallos consecutivos abren el circuito durante `60` segundos (`CircuitOpenError`), evitando acumulación de esperas y protegiendo la disponibilidad del servicio.
 3. **Política Fail-Secure y Frescura ⚪ (RNF-17):**

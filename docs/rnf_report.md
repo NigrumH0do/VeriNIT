@@ -1,6 +1,6 @@
 # Reporte Automatizado de Verificación de RNF — VeriNIT
 
-> Generado automáticamente por `scripts/generate_rnf_report.py` (`make verify`) el **2026-12-06 08:49:13 UTC**.
+> Generado automáticamente por `scripts/generate_rnf_report.py` (`make verify`) el **2026-12-06 16:03:59 UTC**.
 > Regla objetiva (`PLAN.md` §4b): un RNF solo se marca **✅** si todas sus pruebas `@pytest.mark.rnf("RNF-XX")` pasan (`passed > 0`, `failed == 0`) **y** existen todos sus archivos requeridos en `evidence/`.
 
 ## 1. Resumen Ejecutivo
@@ -27,7 +27,7 @@
 | **RNF-06** | 🔴 | Canal seguro (cifrado en tránsito) | ✅ | `3` / `0` ([test_rnf_06_tls.py](../tests/security/test_rnf_06_tls.py)) | ✅ [rnf06_testssl.txt](../evidence/rnf06_testssl.txt) |
 | **RNF-07** | 🔴 | Auditoría inmutable | ✅ | `3` / `0` ([test_rnf_07_audit.py](../tests/security/test_rnf_07_audit.py)) | Verificación automatizada (`pytest`) |
 | **RNF-08** | 🔴 | Resistencia a abuso y denegación de servicio | ✅ | `4` / `0` ([test_rnf_08_dos.py](../tests/security/test_rnf_08_dos.py)) | ✅ [rnf08_load.txt](../evidence/rnf08_load.txt) |
-| **RNF-09** | 🔴 | Anti-SSRF y gateway de salida | ✅ | `12` / `0` ([test_rnf_09_ssrf.py](../tests/security/test_rnf_09_ssrf.py)) | Verificación automatizada (`pytest`) |
+| **RNF-09** | 🔴 | Anti-SSRF y gateway de salida | ✅ | `13` / `0` ([test_rnf_09_ssrf.py](../tests/security/test_rnf_09_ssrf.py)) | Verificación automatizada (`pytest`) |
 | **RNF-10** | 🟡 | Captcha | ✅ | `3` / `0` ([test_rnf_10_captcha.py](../tests/security/test_rnf_10_captcha.py)) | Verificación automatizada (`pytest`) |
 | **RNF-11** | 🔴 | Autorización y control de acceso | ✅ | `3` / `0` ([test_rnf_11_access.py](../tests/security/test_rnf_11_access.py)) | Verificación automatizada (`pytest`) |
 | **RNF-12** | 🟠 | Configuración segura por defecto | ✅ | `4` / `0` ([test_rnf_12_config.py](../tests/security/test_rnf_12_config.py)) | ✅ [rnf12_zap.html](../evidence/rnf12_zap.html) |

@@ -234,21 +234,16 @@ def log_event(
 
 
 def verify_audit_chain(db: Session) -> dict[str, Any]:
-    """Recorre todos los registros de `audit_logs` y valida la cadena criptografica SHA-256."""
-    rows = db.execute(select(AuditLog).order_by(AuditLog.id.asc())).scalars().all()
-    total_records = len(rows)
+    """Recorre todos los registros de `audit_logs` por lotes y valida la cadena criptografica SHA-256."""
+    scalar_result = db.execute(
+        select(AuditLog).order_by(AuditLog.id.asc()).execution_options(yield_per=1000)
+    ).scalars()
+    rows = scalar_result if hasattr(scalar_result, "__iter__") else scalar_result.all()
 
-    if total_records == 0:
-        return {
-            "valid": True,
-            "total_records": 0,
-            "broken_at_id": None,
-            "last_hash": GENESIS_HASH,
-            "message": "Bitacora de auditoria vacia: estado genesis valido.",
-        }
-
+    total_records = 0
     expected_prev_hash = GENESIS_HASH
     for row in rows:
+        total_records += 1
         stored_prev = (row.prev_hash or "").strip()
         stored_entry = (row.entry_hash or "").strip()
         stored_blind_idx = row.nit_blind_index.strip() if isinstance(row.nit_blind_index, str) else None
@@ -292,6 +287,15 @@ def verify_audit_chain(db: Session) -> dict[str, Any]:
             }
 
         expected_prev_hash = stored_entry
+
+    if total_records == 0:
+        return {
+            "valid": True,
+            "total_records": 0,
+            "broken_at_id": None,
+            "last_hash": GENESIS_HASH,
+            "message": "Bitacora de auditoria vacia: estado genesis valido.",
+        }
 
     return {
         "valid": True,

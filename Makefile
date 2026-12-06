@@ -38,3 +38,7 @@ backup:
 
 restore:
 	@./scripts/restore.sh "$(BACKUP_FILE)"
+
+clean-cache:
+	@find . -type d \( -name "__pycache__" -o -name ".pytest_cache" \) -prune -exec rm -rf {} +
+	@echo "[OK] Cache local de Python y pytest limpiado."

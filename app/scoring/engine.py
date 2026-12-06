@@ -134,7 +134,14 @@ def evaluate_scoring(
             }
             all_alerts.append(normalized_alert)
 
-    raw_score = sum(a["puntaje"] for a in all_alerts)
+    non_homonym_score = sum(
+        a["puntaje"] for a in all_alerts if a["coincidencia_tipo"] != "homonimo_nombre"
+    )
+    homonym_score = min(
+        50,
+        sum(a["puntaje"] for a in all_alerts if a["coincidencia_tipo"] == "homonimo_nombre"),
+    )
+    raw_score = non_homonym_score + homonym_score
     risk_score = min(100, raw_score)
 
     unavailable_sources = [

@@ -352,11 +352,33 @@ def require_mfa_pending_html(
     return AuthContext(user=user, claims=claims, raw_token=raw_token)
 
 
+def require_session_for_logout_html(
+    request: Request,
+    db: Session = Depends(get_db),
+) -> AuthContext:
+    """Autenticacion exclusiva para POST /logout: acepta sesion completa o `pending_2fa` para revocarla."""
+    raw_token = extract_token_from_request(request)
+    if not raw_token:
+        raise RedirectRequired("/login")
+
+    try:
+        claims = verify_access_token(raw_token)
+    except TokenError as exc:
+        raise RedirectRequired("/login") from exc
+
+    user = _load_active_user(db, claims)
+    if user is None:
+        raise RedirectRequired("/login")
+
+    return AuthContext(user=user, claims=claims, raw_token=raw_token)
+
+
 AUTH_ENFORCER_DEPS = {
     require_auth,
     require_admin,
     require_auth_html,
     require_admin_html,
+    require_session_for_logout_html,
 }
 
 

@@ -145,6 +145,18 @@ async def test_rnf09_allows_ofac_govcloud_redirect_and_strips_sensitive_headers(
     assert "authorization" not in seen_headers[1]
     assert "cookie" not in seen_headers[1]
 
+    # El bucket GovCloud de OFAC sigue bloqueado para otras fuentes y buckets S3 ajenos bloqueados para ofac_sdn
+    with pytest.raises(SSRFBlockedError):
+        validate_outbound_url(
+            "https://wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com/Published/SDN.XML",
+            source_name="rues",
+        )
+    with pytest.raises(SSRFBlockedError):
+        validate_outbound_url(
+            "https://evil-bucket.s3.us-gov-west-1.amazonaws.com/SDN.XML",
+            source_name="ofac_sdn",
+        )
+
 
 @pytest.mark.rnf("RNF-09")
 def test_rnf09_static_scan_only_gateway_uses_httpx_and_zero_requests() -> None:

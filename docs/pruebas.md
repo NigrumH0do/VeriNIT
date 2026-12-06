@@ -2,7 +2,7 @@
 
 > **Proyecto:** VeriNIT — Plataforma OSINT de Informes de Riesgo Empresarial por NIT (Colombia)  
 > **Marco de pruebas:** `pytest 9.2.0` + `pytest-asyncio 1.5.0` ejecutados dentro de `verinit-app` contra **PostgreSQL 16** y **Redis 7** reales y el borde **Nginx + ModSecurity WAF**  
-> **Cobertura verificada:** **88 / 88 pruebas en verde** (`12` unitarias en `tests/unit/` + `76` casos de seguridad distribuidos en `23` archivos `tests/security/test_rnf_01..23`) · Reporte objetivo: [`docs/rnf_report.md`](./rnf_report.md)
+> **Cobertura verificada:** **89 / 89 pruebas en verde** (`12` unitarias en `tests/unit/` + `77` casos de seguridad distribuidos en `23` archivos `tests/security/test_rnf_01..23`) · Reporte objetivo: [`docs/rnf_report.md`](./rnf_report.md)
 
 ---
 
@@ -49,13 +49,13 @@ Las pruebas automatizadas in-process se complementan con:
 
 ---
 
-## 2. Resumen Cuantitativo de la Suite (88 Pruebas Totales)
+## 2. Resumen Cuantitativo de la Suite (89 Pruebas Totales)
 
 | Bloque | Archivos | Funciones `def test_` | Casos Ejecutados (`pytest`) | Estado |
 |---|---:|---:|---:|---|
 | **Pruebas Unitarias** (`tests/unit/`) | 1 | 12 | **12** | ✅ `12/12` |
-| **Pruebas de Seguridad** (`tests/security/`) | 23 | 68 *(1 parametrizada × 9 URLs en RNF-09)* | **76** | ✅ `76/76` |
-| **Total Suite VeriNIT** | **24** | **80** | **88** | ✅ **`88/88`** |
+| **Pruebas de Seguridad** (`tests/security/`) | 23 | 69 *(1 parametrizada × 9 URLs en RNF-09)* | **77** | ✅ `77/77` |
+| **Total Suite VeriNIT** | **24** | **81** | **89** | ✅ **`89/89`** |
 
 ---
 
@@ -80,7 +80,7 @@ Archivo: [`tests/unit/test_scoring_and_sources.py`](../tests/unit/test_scoring_a
 
 ---
 
-## 4. Catálogo Completo de Pruebas de Seguridad (`tests/security/test_rnf_01..23` — 76 Casos)
+## 4. Catálogo Completo de Pruebas de Seguridad (`tests/security/test_rnf_01..23` — 77 Casos)
 
 ### `RNF-01` · Validación de entrada ([`test_rnf_01_input.py`](../tests/security/test_rnf_01_input.py) — 2 casos)
 
@@ -145,13 +145,14 @@ Archivo: [`tests/unit/test_scoring_and_sources.py`](../tests/unit/test_scoring_a
 | `test_rnf08_outbound_timeout_and_concurrency_semaphore_limits` | Validar configuración del gateway: timeout `10 s` y semáforo global de `5` concurrentes. | Configuración activa en `config.py` y `gateway.py`. | Inspección de `outbound_timeout_seconds`, `outbound_max_concurrent` y `outbound_semaphore._value`. | `timeout == 10`, `max_concurrent == 5` y `outbound_semaphore._value == 5`. |
 | `test_rnf08_100_concurrent_health_requests_all_return_200` | Verificar estabilidad bajo ráfaga concurrente en `/health`. | Aplicación activa vía cliente ASGI. | `asyncio.gather` con 100 `GET /health` simultáneos. | 100/100 respuestas con HTTP `200 OK`. |
 
-### `RNF-09` · Anti-SSRF y gateway de salida ([`test_rnf_09_ssrf.py`](../tests/security/test_rnf_09_ssrf.py) — 12 casos)
+### `RNF-09` · Anti-SSRF y gateway de salida ([`test_rnf_09_ssrf.py`](../tests/security/test_rnf_09_ssrf.py) — 13 casos)
 
 | Función (`@pytest.mark.rnf("RNF-09")`) | Objetivo | Precondición | Entrada | Resultado Esperado |
 |---|---|---|---|---|
 | `test_rnf09_validate_outbound_url_blocks_forbidden_destinations` *(× 9 parámetros)* | Bloquear destinos internos, loopback, metadatos cloud, esquemas no HTTPS y dominios fuera de allowlist. | Allowlist de `rues` (`www.datos.gov.co`). | 9 URLs parametrizadas: `https://127.0.0.1/`, `http://127.0.0.1:8000/health`, `http/https://169.254.169.254/latest/meta-data/`, `https://10.0.0.1/internal`, `https://192.168.1.10/admin`, `https://localhost/api/reports`, `http://db:5432/`, `https://evil.example.com/payload.json`. | Las 9 ejecuciones lanzan `SSRFBlockedError`. |
 | `test_rnf09_blocks_dns_resolving_to_private_ip_and_logs_event` | Bloquear dominios autorizados cuyo DNS resuelva a IP privada/metadatos y auditar el incidente. | `dns_resolver` inyectado devolviendo `127.0.0.1`, `169.254.169.254`, `10.0.0.5`, `172.16.0.10`. | `secure_request("GET", "https://www.datos.gov.co/resource/c82u-588k.json", source_name="rues")`. | Lanza `SSRFBlockedError` en los 4 casos y persiste `SSRF_BLOCKED` en `security_events` y `audit_logs`. |
 | `test_rnf09_blocks_redirect_to_metadata_endpoint` | Confirmar revalidación anti-SSRF en cada salto de redirección HTTP. | `httpx.MockTransport` devolviendo `302` hacia `http://169.254.169.254/latest/meta-data/...`. | `secure_request` hacia `www.datos.gov.co` (DNS público `93.184.216.34`). | Lanza `SSRFBlockedError` y registra evento `SSRF_BLOCKED` mencionando `169.254.169.254`. |
+| `test_rnf09_allows_ofac_govcloud_redirect_and_strips_sensitive_headers` | Permitir redirección `302` de OFAC hacia su bucket GovCloud oficial limpiando cabeceras sensibles y manteniendo aislamiento por fuente. | `MockTransport` redirigiendo `sanctionslistservice.ofac.treas.gov` → `wc2h-sls-prod-public-published.s3.us-gov-west-1.amazonaws.com`. | `secure_request` con `Authorization`/`Cookie` para `ofac_sdn` + validación negativa en `rues` y bucket S3 ajeno. | HTTP `200`, sin `Authorization`/`Cookie` en el salto cross-host y `SSRFBlockedError` para destinos no autorizados. |
 | `test_rnf09_static_scan_only_gateway_uses_httpx_and_zero_requests` | Garantizar por análisis AST que el gateway es el único punto de salida HTTP en todo `app/`. | Código fuente completo en `app/**/*.py`. | Parseo AST de todas las sentencias `import` / `from ... import`. | Cero usos de `requests`, `aiohttp`, `urllib3`, `http.client`, `urllib.request`; **únicamente** `app/sources/gateway.py` importa `httpx`. |
 
 ### `RNF-10` · Captcha ([`test_rnf_10_captcha.py`](../tests/security/test_rnf_10_captcha.py) — 3 casos)
@@ -273,7 +274,7 @@ Archivo: [`tests/unit/test_scoring_and_sources.py`](../tests/unit/test_scoring_a
 # 1. Levantar los 4 contenedores (nginx WAF, app, db, redis)
 make up
 
-# 2. Ejecutar todas las pruebas (88 pruebas: 12 unitarias + 76 de seguridad)
+# 2. Ejecutar todas las pruebas (89 pruebas: 12 unitarias + 77 de seguridad)
 make test
 
 # 3. Generar evidencia de auditoría local en evidence/ (solo 127.0.0.1 y Docker local)

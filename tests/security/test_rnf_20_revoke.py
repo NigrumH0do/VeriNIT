@@ -51,6 +51,22 @@ async def test_rnf20_logout_revokes_valid_token_immediately_via_redis(
         # 3. Verificar persistencia de revocacion en Redis
         assert get_redis().exists(f"revoked:jti:{jti}") == 1
 
+    # 4. Sesion pending_2fa puede cancelarse limpiamente en POST /logout sin bucle hacia /2fa
+    from app.auth.tokens import create_access_token
+    from app.core.config import get_settings
+
+    pending_tok, pending_claims = create_access_token(user, mfa_verified=False, ip_address="127.0.0.1")
+    async with await make_fresh_client() as pending_ac:
+        pending_ac.cookies.set(get_settings().session_cookie_name, pending_tok)
+        cancel_resp = await pending_ac.post(
+            "/logout",
+            data={"csrf_token": pending_claims["csrf"]},
+            follow_redirects=False,
+        )
+        assert cancel_resp.status_code == 303
+        assert cancel_resp.headers.get("location") == "/login"
+        assert get_redis().exists(f"revoked:jti:{pending_claims['jti']}") == 1
+
 
 @pytest.mark.rnf("RNF-20")
 @pytest.mark.asyncio

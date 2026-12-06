@@ -19,7 +19,7 @@
     <section class="backup-codes-banner" role="alert">
       <div class="backup-codes-title">Guarda tus 6 códigos de respaldo ahora — solo se muestran una vez</div>
       <p class="form-help">
-        Cada código es de un solo uso y te permitirá acceder si pierdes tu dispositivo autenticador. VeriNIT almacena únicamente sus hashes Argon2id/SHA-256 y no podrá volver a mostrarlos.
+        Cada código es de un solo uso y te permitirá acceder si pierdes tu dispositivo autenticador. VeriNIT almacena únicamente sus hashes Argon2id y no podrá volver a mostrarlos.
       </p>
       <div id="backup-codes-list" class="backup-codes-grid">
         {% for code in backup_codes %}
@@ -120,7 +120,10 @@
                 <h3>Paso 1: Vincula tu autenticador</h3>
                 <p class="form-help">Escanea el código QR o ingresa manualmente el secreto Base32 en tu aplicación autenticadora:</p>
                 {% if manual_secret %}
-                  <div class="secret-box">{{ manual_secret }}</div>
+                  <div class="secret-box" id="totp-manual-secret">{{ manual_secret }}</div>
+                  <div class="table-actions">
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="copy-secret">Copiar secreto</button>
+                  </div>
                 {% endif %}
               </div>
 
@@ -158,47 +161,15 @@
             </div>
           </div>
 
-          <div class="danger-zone">
-            <h3>Desactivar 2FA</h3>
-            <p class="form-help">Por seguridad, para deshabilitar el segundo factor debes confirmar tu contraseña actual y un código TOTP vigente.</p>
-
-            <form method="post" action="/profile/2fa/disable" class="form-stack">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="disable-current-password" class="form-label">Contraseña actual</label>
-                  <input
-                    type="password"
-                    id="disable-current-password"
-                    name="current_password"
-                    class="form-control"
-                    autocomplete="current-password"
-                    required
-                  >
-                </div>
-
-                <div class="form-group">
-                  <label for="disable-totp-code" class="form-label">Código TOTP actual (6 dígitos)</label>
-                  <input
-                    type="text"
-                    id="disable-totp-code"
-                    name="code"
-                    class="form-control form-control-mono"
-                    placeholder="123456"
-                    inputmode="numeric"
-                    minlength="6"
-                    maxlength="16"
-                    autocomplete="one-time-code"
-                    required
-                  >
-                </div>
-              </div>
-
-              <div>
-                <button type="submit" class="btn btn-danger-soft">Desactivar 2FA</button>
-              </div>
-            </form>
+          <div class="alert alert-info">
+            <svg class="icon icon-md alert-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <path d="M9 12l2 2 4-4"></path>
+            </svg>
+            <div class="alert-body">
+              <div class="alert-title">Política de segundo factor obligatorio (RNF-02)</div>
+              Por cumplimiento de seguridad, el 2FA TOTP es obligatorio para todas las cuentas activas y no puede deshabilitarse desde la interfaz. Si pierdes acceso a tu dispositivo autenticador, utiliza uno de tus códigos de respaldo de un solo uso o contacta a un administrador.
+            </div>
           </div>
         {% endif %}
       </div>
